@@ -164,9 +164,22 @@ struct TreeCounts {
 /// / (turn_starts_evaluated - 1), that is 1 plus the mid-turn evaluations per
 /// complete turn. The root's own evaluation completes no turn and is left out
 /// on both sides. 1 exactly where no mid-turn node is evaluated (the tree form
-/// with no gate; the flat form); the ply split's is its moves per turn plus
-/// one, over the paths searched. 0 where no complete turn was evaluated (a
-/// figure is then not defined, and the tools leave the search out of it).
+/// with no gate; the flat form). An AGGREGATE over the searched tree, not a
+/// count along one path: a mid-turn node counts once however many complete
+/// turns are reached through it, and mid-turn nodes on paths that reach no
+/// evaluated turn start count too - so it is no fixed function of the moves
+/// per turn. Under the ply split, which evaluates every mid-turn node, it is
+/// at least 2 where every turn is one move (each complete turn has its own
+/// move node; a move node whose turn is not yet complete adds to the top
+/// only), and where turns take two or more moves it may lie below or above
+/// moves + 1 (a move node shared by the turns completed through it lowers it;
+/// unfinished paths raise it). Review finding M3 of 2026-11-29: this comment
+/// said "the ply split's is its moves per turn plus one", which holds only
+/// where every complete turn has a chain of mid-turn nodes of its own.
+/// (Design spec 8.2's "a turn with k mandatory boards costs k evaluations
+/// along every path" counts one path's mid-turn evaluations, without the turn
+/// start it reaches.) 0 where no complete turn was evaluated (a figure is
+/// then not defined, and the tools leave the search out of it).
 double evaluations_per_complete_turn(const TreeCounts& c) noexcept;
 /// Whether evaluations_per_complete_turn is defined: a complete turn evaluated.
 bool has_complete_turn(const TreeCounts& c) noexcept;

@@ -200,14 +200,25 @@ TEST(turn_cells_the_tree_forms_two_ratios) {
   none.inherited = 700;
   CHECK_EQ(cells::evaluations_per_complete_turn(none), 1.0);
   CHECK(near(cells::inherited_per_evaluation(none), 1.75));
-  // The ply split with two moves a turn: the move's node, the submission's
-  // turn start, and the turn start after it - 3 evaluations a complete turn.
+  // Ten complete turns and twenty mid-turn evaluations: 3 a complete turn -
+  // what the ply split gives if each of ten two-move turns had its two
+  // mid-turn nodes to itself.
   cells::TreeCounts ply;
   ply.evaluations = 31;
   ply.turn_starts_evaluated = 11;
   ply.mid_turn_evaluated = 20;
   CHECK(near(cells::evaluations_per_complete_turn(ply), 3.0));
   CHECK_EQ(cells::inherited_per_evaluation(ply), 0.0);
+  // But the figure is an aggregate over the tree, not a count along a path
+  // (review finding M3): under the ply split, a two-board turn start S, its
+  // move m1 to M1, then m2a to M2a and m2b to M2b, each submitted to a turn
+  // start evaluated - two complete turns sharing M1, three mid-turn
+  // evaluations: 2.5, not two moves plus one.
+  cells::TreeCounts shared;
+  shared.evaluations = 6;
+  shared.turn_starts_evaluated = 3;
+  shared.mid_turn_evaluated = 3;
+  CHECK(near(cells::evaluations_per_complete_turn(shared), 2.5));
   // The root alone: no complete turn, no figure; no evaluation, no ratio.
   cells::TreeCounts root;
   root.evaluations = 1;

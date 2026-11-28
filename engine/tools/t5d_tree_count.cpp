@@ -61,7 +61,9 @@
 //   evaluations per complete turn  (evaluated turn starts below the root +
 //                                  evaluated mid-turn nodes) / evaluated turn
 //                                  starts below the root - 1 where no mid-turn
-//                                  node is evaluated;
+//                                  node is evaluated; over the searched tree,
+//                                  a mid-turn node counted once and unfinished
+//                                  paths included (not a per-path count);
 //   inherited expansions per evaluation
 //                                  mid-turn nodes expanded without the network
 //                                  / evaluations.
@@ -393,7 +395,9 @@ int by_range(const RangeOptions& o) {
               "position after it evaluated (a turn that ends the game is no evaluation and is not counted). "
               "EVALUATIONS PER COMPLETE TURN = (evaluated turn starts below the root + evaluated mid-turn nodes) / "
               "evaluated turn starts below the root: the root's own evaluation is left out on both sides, and the "
-              "figure is 1 exactly where no mid-turn node is evaluated. INHERITED EXPANSIONS PER EVALUATION = "
+              "figure is 1 exactly where no mid-turn node is evaluated. It is an aggregate over the searched tree, "
+              "not a count along one path: a mid-turn node counts once however many complete turns pass through "
+              "it, and mid-turn nodes on unfinished paths count too. INHERITED EXPANSIONS PER EVALUATION = "
               "mid-turn nodes expanded without the network / evaluations. The build's readings (build-log issue "
               "418), not the spec's words\n");
   std::printf("figures:     the median and 95th percentile over a cell's turn starts; \"short\": searches that ended "
@@ -434,7 +438,8 @@ int by_range(const RangeOptions& o) {
          ",\"evaluator\":\"random, seed 1\",\"synchronous\":true,\"eval_cache_entries\":0,\"square_features\":\"none\""
          ",\"definition_complete_turn\":\"an evaluated turn start below the root\""
          ",\"definition_evaluations_per_complete_turn\":\"(evaluated turn starts below the root + evaluated "
-         "mid-turn nodes) / evaluated turn starts below the root\""
+         "mid-turn nodes) / evaluated turn starts below the root, over the searched tree: a mid-turn node counted "
+         "once, unfinished paths included\""
          ",\"definition_inherited_per_evaluation\":\"mid-turn nodes expanded without the network / evaluations\"}";
     j += ",\"selection\":{\"records\":" + std::to_string(sel.records) + ",\"stopped_early\":" +
          std::to_string(sel.stopped_early) + ",\"turn_starts\":" + std::to_string(sel.turn_starts) +

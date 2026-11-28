@@ -7459,7 +7459,19 @@ edits 303-304; the MT-01/02/03 review fixes (2026-11-02) issue 409 (edit 301 cor
     counted;
     (b) **evaluations per complete turn** = (evaluated turn starts below the root + evaluated
     mid-turn nodes) / evaluated turn starts below the root - the root's own evaluation left out
-    on both sides; exactly 1 with no gate, the ply split's moves per turn plus one;
+    on both sides; exactly 1 with no gate. An aggregate over the searched tree, not a count
+    along one path: a mid-turn node counts once however many complete turns are reached
+    through it, and mid-turn nodes on paths that reach no evaluated turn start count too.
+    Under the ply split it is therefore at least 2 where every turn is one move, and where
+    turns take two or more moves it may lie below or above moves + 1 (a two-board turn start
+    whose one move node leads to two completed turns: 3 mid-turn evaluations over 2 complete
+    turns, 2.5). *Review finding M3 (2026-11-29):* this reading said "the ply split's moves per
+    turn plus one", which holds only where every complete turn has its own chain of mid-turn
+    nodes - true of one-move turns, not of the 2, 3 and 4+ mandatory cells the row is by - and
+    edit 436 carried it. Section 8.2 counts a third way - "a turn with k mandatory boards costs
+    k evaluations along every path": one path's mid-turn evaluations, without the turn start
+    it reaches - so the user confirms this reading knowing it is neither 8.2's per-path count
+    nor that count plus one (edit 436 now says so);
     (c) **inherited expansions per evaluation** = `SearchStats::inherited_nodes` / evaluations;
     (d) **the search** is the seven-position table's (docs/MEASUREMENTS.md): a fresh search to
     400 evaluations, the built-in random evaluator, synchronous, no evaluation cache, every
@@ -12132,8 +12144,10 @@ no home; the block 435 onwards the main loop assigned).*
      Says now: "No estimate | 8.2 | to measure (CPU)". Should say (the Estimate cell): "No estimate.
      Counted by `t5d-tree-count --by-range` on recorded games' turn starts: a complete turn is an
      evaluated turn start below the root; evaluations per complete turn are the evaluations below
-     the root over the complete turns among them (1 with no gate; the ply split's moves per turn
-     plus one); inherited expansions per evaluation are the mid-turn nodes expanded without the
+     the root over the complete turns among them, over the searched tree - a mid-turn node
+     counted once however many complete turns pass through it, and mid-turn nodes on unfinished
+     paths counted too (exactly 1 with no gate; not section 8.2's count along one path);
+     inherited expansions per evaluation are the mid-turn nodes expanded without the
      network over the evaluations - a fresh search to 400 evaluations, the random evaluator, each
      gate at its placeholder reading, the median and 95th percentile per cell"; Status unchanged
      until the command is run, then "measured (counts)" with the figures (M4). Why: the row names

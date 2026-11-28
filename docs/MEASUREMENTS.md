@@ -2008,8 +2008,12 @@ figures):
 - **evaluations per complete turn** = (evaluated turn starts below the root + evaluated
   mid-turn nodes) / evaluated turn starts below the root. A complete turn is a submission
   reached and the position after it evaluated; the root's own evaluation is left out on both
-  sides. Exactly 1 where no mid-turn node is evaluated (no gate); the ply split's is its
-  moves per turn plus one, over the paths searched.
+  sides. Exactly 1 where no mid-turn node is evaluated (no gate). An aggregate over the
+  searched tree, not a count along one path: a mid-turn node counts once however many
+  complete turns pass through it, and mid-turn nodes on unfinished paths count too - so under
+  the ply split it is at least 2 where turns are one move, and for turns of two or more moves
+  no fixed function of the moves per turn (review finding M3 of 2026-11-29: this line said
+  "the ply split's is its moves per turn plus one").
 - **inherited expansions per evaluation** = mid-turn nodes expanded without the network
   (`SearchStats::inherited_nodes`) / evaluations: what the tree form still pays in legality
   classifications for each evaluation it makes.

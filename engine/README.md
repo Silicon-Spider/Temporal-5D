@@ -1419,7 +1419,10 @@ tool's first mode does - the random evaluator, synchronous, no evaluation cache.
 **complete turn** is an evaluated turn start below the root. **Evaluations per complete
 turn** = (evaluated turn starts below the root + evaluated mid-turn nodes) / evaluated turn
 starts below the root: 1 exactly where no mid-turn node is evaluated; the root's own
-evaluation is left out on both sides. **Inherited expansions per evaluation** =
+evaluation is left out on both sides. It is an aggregate over the searched tree, not a count
+along one path - a mid-turn node counts once however many complete turns pass through it,
+and mid-turn nodes on unfinished paths count too - so under the ply split it is no fixed
+function of the moves per turn (at least 2 where turns are one move). **Inherited expansions per evaluation** =
 `SearchStats::inherited_nodes` / evaluations. Per arm and cell, and per range over every
 mandatory count: the turn starts counted, how many searches ended short of the budget or
 evaluated no complete turn (left out of the first ratio), and each ratio's median and 95th

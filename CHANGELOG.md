@@ -10,6 +10,32 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - "Evaluations per complete turn" is an aggregate over the tree, not moves per turn plus one (review finding M3)
+
+The tree-form row's first figure was glossed "the ply split's is its moves per turn plus one" -
+in issue 418 (b), proposed edit 436's text, `engine/tools/turn_cells.hpp` and
+`docs/MEASUREMENTS.md`. The figure is (complete turns + mid-turn evaluations) / complete
+turns over the whole tree: a mid-turn node is counted once however many complete turns are
+reached through it, and mid-turn nodes on unfinished paths count too, so the identity holds
+only where every complete turn has its own chain of mid-turn nodes - one-move turns, not the
+2, 3 and 4+ mandatory cells the row is by (a two-board turn start whose one move node leads to
+two completed turns gives 2.5, not 3). Section 8.2's "k evaluations along every path" is a
+third count, one path's mid-turn evaluations.
+
+- `engine/tools/turn_cells.hpp`: the relation that holds (an aggregate; under the ply split at
+  least 2 for one-move turns, no fixed function of the moves for wider ones) and 8.2's count.
+- `engine/tools/t5d_tree_count.cpp`: the "definitions:" line, the JSON's definition and the
+  header say the figure is an aggregate over the searched tree.
+- `engine/tests/test_turn_cells.cpp`: the two-move arithmetic case no longer reads as an
+  identity, and the review's shared-move-node case (2.5) is added.
+- `docs/BUILD_LOG.md` issue 418 (b) (with 8.2's per-path count, for the user to confirm
+  knowingly) and edit 436's proposed Estimate text; `docs/MEASUREMENTS.md`;
+  `engine/README.md`.
+
+Spec: section 15.3's row "Tree form: evaluations per complete turn, and inherited expansions
+per evaluation ..." - proposed edit 436's text corrected (it would have put the false identity
+into the spec); section 8.2's "k evaluations along every path" noted in issue 418 (b).
+
 ### 2026-11-29 - The GCC draft states only what was run (review findings M2, L3)
 
 The draft report to GCC (`docs/checkpoints/upstream/gcc-deque-assume-sane-operators-new-delete.md`,
