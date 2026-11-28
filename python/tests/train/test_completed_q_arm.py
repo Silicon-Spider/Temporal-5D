@@ -41,7 +41,7 @@ from t5d.train.trainer import Trainer, TrainerConfig, synthetic_record
 from t5d.train.window import WindowConfig
 from tests.engine.helpers import requires_engine
 from tests.train.test_completed_q import LOGITS, _children, _decision
-from tests.train.test_targets import GAMES, generate
+from tests.train.test_targets import GAMES, _is_the_kind, generate
 
 pytestmark = pytest.mark.grad
 
@@ -497,8 +497,12 @@ def test_the_arm_is_rederived_from_stored_records_as_written_at_generation(evalu
     targets and the record re-derive each other bit for bit, every search of a ply or tree game has
     a completed-Q target, a cheap one no visit target, and a flat game has none. PCR's mix of full
     and cheap searches is asserted on the three first games (a game is a few turns long: whether one
-    of its searches is cheap is its seed's draw)."""
+    of its searches is cheap is its seed's draw). Each game is checked for its kind, as the row's own
+    test checks it (``test_targets._is_the_kind``: the board size, the turn-zero board, Strategos' two
+    timelines and unicorns, the seeded start; a second seed's game another record than its first
+    seed's)."""
     g = generate(evaluator, game, ALL)
+    _is_the_kind(game, g, evaluator, ALL)
     written = read_targets(write_targets(tmp_path / "targets.npz", g.targets))
     record = read_game(write_game(tmp_path / "record.npz", g.record))
     assert record.header["target_config"]["completed_q"] == "all"

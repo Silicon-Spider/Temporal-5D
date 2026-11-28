@@ -10,6 +10,21 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Section 15.2's row 15: the completed-Q arm's games checked for their kind; Strategos' two timelines and each second seed's other game asserted (tests; the review's L-3)
+
+The review found that `python/tests/train/test_completed_q_arm.py` ran the row's ten games without
+checking they are the kind claimed (its mutant M7, which changes three variants and turns the seeded
+start off, passed the arm's cases), and that `test_targets._is_the_kind` asserted Strategos' 5x5
+board and unicorns but not the two timelines the docstrings claim, and nothing about a second seed's
+game being another game. `_is_the_kind` now asserts the two timelines and, for a second-seed game,
+that its record differs from its first seed's (the decisions' boards, candidates, search kind and
+choice, with the first seed's game generated again under the same target configuration); the arm's test
+calls it. M7 now fails the arm's four added-kind cases as well, and a second seed made equal to its
+first fails all seven second-seed cases; both re-made and reverted. No code under test changed.
+
+Spec: section 15.2's row 15 (I15) and its protocol ("several seeds", "every variant"). No spec text
+describes the tests and none is proposed.
+
 ### 2026-11-29 - Section 15.2's row 16: an ambiguity that only moves' destinations reach, as a constructed turn (tests; the review's L-2)
 
 The review found that `train/reply_map.py`'s ambiguity is read from both ends of a reply move but

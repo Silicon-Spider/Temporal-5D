@@ -2857,6 +2857,13 @@ and evaluator, 2026-11-29):
 
 Every game ended at its turn cap. The row ran the first of each of the first four pairs before
 (Standard and Two Timelines, one seed an arm); those games already held travel and up to 8 timelines.
+Since the review's fix round (2026-11-29, L-3) two of the table's observations are asserted, in both
+files' game tests: Strategos' first position has two timelines, and each second seed's record differs
+from its first seed's (the decisions' boards, candidates, search kind and choice; the first seed's game
+generated again beside it); and the completed-Q arm checks each game's kind as the row's own test does.
+Re-made and reverted: the review's M7 (three variants changed, the seeded start off) now fails the arm's
+four added-kind cases too, and a second seed made equal to its first fails all seven second-seed cases.
+The two files ran whole in 46 s (68 tests) and 17 s (33 tests) here.
 
 **Row 16 - the reply map on constructed turns** (D4; `python/tests/train/test_reply_map.py`). Exact:
 the moves are compared exactly and the target to `assert_allclose`. Three constructed turns were

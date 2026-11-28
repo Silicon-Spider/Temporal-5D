@@ -606,8 +606,16 @@ def generate(evaluator, game: str, target_config: TargetConfig):
         return generate_game(evaluator, GAMES[game], net_cfg=NET, keep_positions=True, target_config=target_config, stored=STORED.get(game))
 
 
-def _is_the_kind(game: str, g) -> None:
-    """Each added game is the kind it was chosen for, read from its own first position and record."""
+def _played(g) -> list[tuple]:
+    """What a game's record played, its seeds aside: each decision's boards, candidate moves, search
+    kind and choice."""
+    return [(d.n_boards, d.candidates.tobytes(), bool(d.full_search), int(d.played_child)) for d in g.record.decisions]
+
+
+def _is_the_kind(game: str, g, evaluator, target_config: TargetConfig) -> None:
+    """Each added game is the kind it was chosen for, read from its own first position and record; and
+    a second-seed game is another game than its first seed's - a different record (the first seed's
+    generated again under ``target_config``)."""
     first = g.positions[0].state
     if game == "very_small_open":
         assert (first.width, first.height) == (4, 4)
@@ -615,9 +623,13 @@ def _is_the_kind(game: str, g) -> None:
         assert first.n_boards == 2 and int(first.half_turn.min()) < 2 and not first.is_head.all(), "a history board at turn zero"
     elif game == "strategos_flat":
         assert (first.width, first.height) == (5, 5) and bool((first.piece == PIECE_IDS["U"]).any()), "unicorns on 5x5 boards"
+        assert len(set(first.timeline.tolist())) == 2, "two timelines"
         assert all(d.flat for d in g.record.decisions)
     elif game == "branched_start":
         assert first.n_boards == 6 and len(set(first.timeline.tolist())) == 2 and g.record.seeded_start is not None
+    elif game.endswith("_seed_b"):
+        twin = generate(evaluator, game.removesuffix("_seed_b"), target_config)
+        assert _played(g) != _played(twin), "the second seed played the first seed's game"
 
 
 @requires_engine
@@ -628,11 +640,12 @@ def test_targets_rederived_from_stored_records_equal_those_written_at_generation
     reply prototype's included (its inputs rebuilt from the record). On D2's three generator forms,
     each under two game seeds, and on games that differ in kind (``GAMES``): Standard and Two
     Timelines, a 4x4 board, a turn-zero board, fairy pieces on two 5x5 timelines, and a start whose
-    second timeline was made by travel."""
+    second timeline was made by travel - each game checked for its kind, each second seed's for being
+    another game than its first seed's (``_is_the_kind``)."""
     cfg = TARGET_CONFIGS[tc]
     g = generate(evaluator, game, cfg)
     assert len(g.record.decisions) == len(g.positions) > 0
-    _is_the_kind(game, g)
+    _is_the_kind(game, g, evaluator, cfg)
     written = read_targets(write_targets(tmp_path / "targets.npz", g.targets))
     record = read_game(write_game(tmp_path / "record.npz", g.record))
     assert record.header["target_config"]["policy_mode"] == cfg.policy_mode
