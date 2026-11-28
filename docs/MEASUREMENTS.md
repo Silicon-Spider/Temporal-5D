@@ -2681,7 +2681,16 @@ reverse) fails on the ratio (2.1e-3 against 0). The five bounds and their figure
 On real positions (`python/tests/engine/test_network.py`: one batch of nine - 3x3, 4x4, 5x5 and 8x8
 boards, 1 to 20 boards a position; FP32, 2 layers): the policy and value logits within 1.13e-6 of the
 position alone under the test's model seed (5) and 1.91e-6 over model seeds 0-7 (no head further). The
-test's bound went from 1e-4 with `torch.allclose`'s relative term to 1e-5, absolute: 5.2x. At the
+test's bound went from 1e-4 with `torch.allclose`'s relative term to 1e-5, absolute: 5.2x. Since the
+review's fix round (2026-11-29, L-5) the test compares every head the network returns and the trunk
+(`test_invariance._alone_gaps`, which now also takes the submit logits - masked alike on both sides,
+compared where finite - and the optional heads where built): every head within 1.43e-6 under the test's
+seed and 1.91e-6 over seeds 0-7 (a probe; 5.2x under 1e-5), the trunk 1.43e-6 and 1.91e-6 (10x under
+2e-5). The batch's positions are turn starts, so their submit logits are masked on both sides. A
+mutant moving the WDL logits by 5e-5 in any batch of more than one position fails it (the old
+policy-and-value comparison met 1.1e-6 there); re-made and reverted. `test_network.py` ran whole in
+6.7 s (14 tests), `test_invariance.py` in 118 s (25 tests), its figures unchanged by the wider
+`_alone_gaps`. At the
 evaluator's level (`python/tests/engine/test_pool.py`) the row's test runs a third model seed; its gaps
 over seeds 0-3 are in "G12's merged forwards against a position alone" (at most 1.0e-6 against 1e-5).
 

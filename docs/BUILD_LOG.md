@@ -843,7 +843,13 @@ pushed after every commit, taking main by merge, never rebase (re-check with `gi
   of other kinds for the targets, three constructed turns for the reply map - and row 1's shared FP32
   comparisons made absolute at 2e-5 (issue 279); no bound loosened, no code under test changed
   (MEASUREMENTS, "Section 15.2's rows 1, 5, 11, 15, 16, 20 and 21 under the protocol"). Seven commits,
-  pushed, for the main loop's review and merge. A5's cached-node bench run is the quiet-machine
+  pushed, for the main loop's review and merge. **Their review's fix round, 2026-11-29** (no HIGH, 3
+  MEDIUM, 6 LOW; each fixed as the main loop decided; test code and records only): row 1's two old
+  helper copies moved to the shared 2e-5 helper (issue 279 updated: every caller, gap and margin), row
+  21's BF16 arm checks the precision it ran at, row 5 on 3x3 to 8x8 boards, the shared helpers pinned
+  and `_evals_close` comparing the per-board logits, a destination-only ambiguity for row 16, the
+  completed-Q arm's games checked for their kind, every head on real positions - seven more commits,
+  pushed, for the main loop's merge. A5's cached-node bench run is the quiet-machine
   block's (issue 266). **C26/C27 merged 2026-11-24** with their review fixes: the root
   refresh anchored at the root leaf's input (issue 259), the phase form behind its flag, refresh
   and supersession inside a turn in the search-tree fixture, the engine path refusing node
@@ -13118,3 +13124,63 @@ entry changes in the same edit as its code, which the standing rule defers to up
     of the same size, sit 2.6x-7.2x above, most of them under 4x (the entry "Section 15.2's network rows
     on the finished v1"). No bound was loosened (the comparison had none), but the two rows' margins
     differ by policy, not by arithmetic.
+- **2026-11-29 - The review's fix round** (`lane/net`, from 7ebe09e; the main loop's review of the
+  seven-row extension, `build/mainloop-scratch/rv-net-gaps/review.md`: no HIGH, 3 MEDIUM, 6 LOW - each
+  fixed as the main loop decided). Test code and records only: no bound loosened, no code under test
+  changed, no test shown a defect in it. The stop rule - a gap within 10% of its bound, or over it -
+  applied to every new comparison before it was asserted, and met by none. One commit per point or
+  group, each with its CHANGELOG entry, each pushed: c196dda (M-1), 20cad83 (M-2, L-4), 7dce5ab (M-3),
+  156ff49 (L-1, L-6), 743c862 (L-2), 44b2968 (L-3), and L-5's with this entry.
+  - **M-1, row 1 at 2e-5 everywhere:** `test_d8.py`'s and `test_perspective.py`'s copies of the old
+    helper now go through `test_cache._close` (`test_d8.py`'s keeping D8's action log-probabilities at
+    2e-5), with their callers in `test_turn_state.py`, `tests/engine/test_perspective_engine.py` and
+    `test_leave.py`; `test_leave.py`'s step-API leave logits at 2e-5 too. Measured first under the old
+    helpers (every output recorded, nothing asserted), then on the final code, the same figures: trunk
+    1.91e-6, heads 1.43e-6 at most (10x, 14x); the leave logits 3.6e-7 (56x). Issue 279 lists every
+    caller with its gap and margin; none of row 1's comparisons the review named is left at 1e-4.
+  - **M-2 and L-4, row 21's BF16 arm:** each member's trunk output against the FP32 network of the same
+    seed (same weights) evaluating the position alone, in the batch and alone - the batch's distance
+    above 5e-4, the two within a factor of 1.25 (measured over seeds 0-9 at 2 layers and 0-2 at 16:
+    1.92e-3 at the least, the ratio 1.017 at most; the FP32 batch 2.7e-7). Re-made and reverted: M4b
+    fails all four BF16 cases, M4c and the reverse M4d fail. This answers the previous entry's "seen, not
+    acted on": the margin policy was not the main issue, an absolute bound cannot see the precision. The
+    built-in padding-as-keys check matches `"outside PADDED_BOUNDS"`.
+  - **M-3, row 5's board sizes:** roots on 3x3, 4x4, 6x6 and 7x7 boards in `test_fork_protocol.py` (108
+    forks, was 60; per commit the four sizes under the default reading, 16 s - the whole added set, 69 s,
+    would have been over the 20 s asked; the rest `slow`); trunk 1.47e-6, heads 1.43e-6. The docstring
+    now says only the engine-variant part waits on issue 271.
+  - **L-1 and L-6:** both shared helpers pinned (a value 5e-5 off fails, 1e-6 off passes - each of
+    `_close`'s 18 outputs, each of `_evals_close`'s seven arrays and scalars); `_evals_close` compares
+    the per-board logits (5.96e-7 at most, 34x) and fails a NaN in any array. Loosened copies (the
+    relative term back, the old 1e-4, the NaN check removed) fail the new tests.
+  - **L-2:** a constructed turn on a custom 5x5 position whose ambiguity only moves' destinations reach
+    (two new boards from one, neither holding a piece of Black's); M8c fails it.
+  - **L-3:** the completed-Q arm checks each game's kind; `_is_the_kind` asserts Strategos' two timelines
+    and that each second seed's record differs from its first seed's. The review's M7 and a second seed
+    made equal to its first both fail.
+  - **L-5:** `tests/engine/test_network.py`'s padded batch compares every head and the trunk through
+    `test_invariance._alone_gaps`, which now takes every head (the submit logits masked alike and
+    compared where finite, the optional heads where built): 1.91e-6 at most over seeds 0-7 (5.2x under
+    1e-5); a mutant moving the WDL logits by 5e-5 in a batch fails it.
+  - **Mutants, each re-made on the worktree and reverted (files restored byte for byte):** M4b, M4c,
+    M4d, M8c, M7, a second seed equal to its first, `_close` with a relative term, `_close`'s heads at
+    1e-4, `_evals_close` at its old bounds, its NaN check removed, the WDL logits moved in a batch -
+    all eleven killed.
+  - **Checks:** every touched test file run whole on its final text (`T5D_REQUIRE_ENGINE=1`, 12 threads,
+    slow tests included; MEASUREMENTS has each file's seconds): `test_d8.py`, `test_turn_state.py`,
+    `test_perspective.py`, `test_leave.py`, `tests/engine/test_perspective_engine.py` "269 passed";
+    `test_invariance.py` "25 passed"; `test_fork_protocol.py` "36 passed"; `test_cache.py`,
+    `test_cached_variants.py`, `test_cached_tree_form.py`, `tests/engine/test_phase_form.py`,
+    `test_piece_centric_engine.py` "390 passed"; `test_reply_map.py`, `test_targets.py`,
+    `test_completed_q_arm.py`, `tests/engine/test_network.py`, `test_invariance.py` "149 passed". Two
+    edits after a whole run, re-run or docstring-only: `test_leave.py` (a shape assertion; re-run whole,
+    18 passed) and `test_cached_variants.py`'s module docstring rewrapped. ruff "All checks passed!",
+    "151 files already formatted"; `verify` exit 0 (pins, corpus, known divergences, rulebook,
+    boundary, provenance, engine baseline, golden observations: ok; the 17 `proof-channel-vacuous`
+    notes of issue 576, as before). No engine source changed, so no engine build or gate run is owed.
+  - **The cost:** per commit, 4 fork cases (16 s), 26 helper-pinning cases (under 2 s), the reply-map
+    turn (under 0.1 s), and the first-seed twins regenerated for 4 cases of `test_targets.py` and 3 of the
+    arm; slow, 12 more fork cases and 8 more twins. Whole files here: `test_targets.py` 46 s (34 s
+    before), `test_completed_q_arm.py` 17 s (15 s), `test_fork_protocol.py` 229 s (220 s, on a busier
+    machine). `tests/conftest.py`'s `_FILE_SECONDS` not re-read, as before.
+  - **For the main loop:** the review of this round and the merge.

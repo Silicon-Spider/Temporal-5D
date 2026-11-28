@@ -10,6 +10,22 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Section 15.2's row 21 on real positions: every head compared, not the policy and value alone (tests; the review's L-5)
+
+The review found `python/tests/engine/test_network.py`'s padded batch of nine real positions claiming
+"each position's evaluation in it is its evaluation alone" while comparing the policy and value
+logits only. It now compares every head the network returns and the trunk output over the position's
+own tokens, through `python/tests/net/test_invariance.py`'s `_alone_gaps` - every head at the test's
+1e-5, the trunk at `test_cache.py`'s 2e-5 - and `_alone_gaps` itself now takes every head (the submit,
+soft-submit and optimistic submit logits, their masked entries alike on both sides and compared where
+finite, and the optimistic and reply policies where built), so row 21's "every head" holds as written
+there too. Measured over model seeds 0-7 on the test's batch: every head 1.91e-6 at most (5.2x under
+1e-5), the trunk 1.91e-6 (10x); `test_invariance.py`'s figures unchanged. A mutant moving the WDL
+logits by 5e-5 in a batch of more than one position fails the test; re-made and reverted. No bound
+loosened; no code under test changed.
+
+Spec: section 15.2's padded-batch row (G9). No spec text describes the tests and none is proposed.
+
 ### 2026-11-29 - Section 15.2's row 15: the completed-Q arm's games checked for their kind; Strategos' two timelines and each second seed's other game asserted (tests; the review's L-3)
 
 The review found that `python/tests/train/test_completed_q_arm.py` ran the row's ten games without

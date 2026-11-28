@@ -209,8 +209,11 @@ def _own_tokens(state, batch) -> torch.Tensor:
 
 def _alone_gaps(alone, together, i: int, state, batch) -> dict[str, float]:
     """How far position ``i`` of a padded batch is from the same position alone (``PADDED_BOUNDS``'
-    figures): its own tokens (``_own_tokens``), its moves and boards the first of their rows."""
-    m, n = state.moves.shape[0], state.n_boards
+    figures): its own tokens (``_own_tokens``), its moves, opponent moves and boards the first of their
+    rows. Every head the network returns counts in ``"heads"`` - the optional ones where built, and the
+    submit logits where finite, their masked entries (-inf) required on both sides alike (until
+    2026-11-29 the submit, soft submit, optimistic and reply logits were left out: the review's L-5)."""
+    m, n, m_opp = state.moves.shape[0], state.n_boards, state.opp_moves.shape[0]
     own = _own_tokens(state, batch)
 
     def gap(x, y) -> float:
@@ -224,11 +227,23 @@ def _alone_gaps(alone, together, i: int, state, batch) -> dict[str, float]:
     heads = [out["value"], out["policy"]]
     for name in ("wdl_logits", "short_term", "value_error", "moves_left_log", "effort_logits", "submit_raw"):
         heads.append(gap(getattr(alone, name)[0], getattr(together, name)[i]))
-    heads.append(gap(alone.soft_policy_logits[0], together.soft_policy_logits[i, :m]))
+    for name, rows in (("soft_policy_logits", m), ("optimistic_logits", m), ("opp_reply_logits", m_opp), ("leave_logits", n)):
+        if getattr(alone, name) is None:
+            assert getattr(together, name) is None, name
+            continue
+        heads.append(gap(getattr(alone, name)[0], getattr(together, name)[i, :rows]))
     heads.append(gap(alone.board_logits[0], together.board_logits[i, :n]))
-    heads.append(gap(alone.leave_logits[0], together.leave_logits[i, :n]))
     sq = alone.square_mask[0]
     heads.append(gap(alone.square_logits[0][sq], together.square_logits[i, own][sq]))
+    for name in ("submit_logits", "soft_submit_logits", "optimistic_submit_logits"):  # -inf where masked
+        if getattr(alone, name) is None:
+            assert getattr(together, name) is None, name
+            continue
+        x, y = getattr(alone, name)[0], getattr(together, name)[i]
+        if bool(torch.isfinite(x)) or bool(torch.isfinite(y)):
+            heads.append(abs(float(x - y)))  # one side masked: inf, which fails every bound
+        else:
+            assert bool(x == y), (name, "the masked entries", float(x), float(y))
     out["heads"] = float(np.max(heads))  # numpy's max: a NaN stays a NaN, and fails every bound
     return out
 
