@@ -26,6 +26,7 @@
 #endif
 
 #include "sixb_roots.hpp"
+#include "t5d/movegen.hpp"
 #include "t5d/search.hpp"
 #include "t5d/turngen.hpp"
 #include "t5d/variants.hpp"
@@ -542,6 +543,43 @@ TEST(turngen_time_times_a_generator_as_it_runs) {
   CHECK_EQ(flat.leave(3), 0.0);
 }
 
+TEST(turngen_time_seeds_a_position_by_itself_and_counts_a_refusal) {
+  // Review finding L4: a position's scorer is seeded by the printed seed and
+  // the position (its 5D Zobrist key) - never by its place in the list - so
+  // the same position scores alike in any selection.
+  const t5d::GameState start = t5d::variant_start(*t5d::find_variant("Very Small"));
+  const t5d::GameState copy = start;
+  t5d::GameState other = start;
+  {
+    t5d::TurnGenerator g(start, tt::HashScorer(1, 0.0), t5d::TurnUnit::Successors);
+    const std::optional<t5d::GeneratedTurn> first = g.next();
+    REQUIRE(first.has_value());
+    other = first->result;
+  }
+  CHECK_EQ(tt::position_seed(1, start), tt::position_seed(1, copy));
+  CHECK(tt::position_seed(1, start) != tt::position_seed(2, start));
+  CHECK(tt::position_seed(1, start) != tt::position_seed(1, other));
+  // Review finding L5: a state the generator refuses - here, one move made on
+  // the only board, so the obligations are met (no turn start) - is a counted
+  // refusal with nothing timed, not an exception that ends the run.
+  t5d::GameState mid = start;
+  t5d::MoveList moves;
+  t5d::generate_moves(mid, moves);
+  REQUIRE(!moves.empty());
+  mid.apply(moves[0]);
+  const tt::Sample refused = tt::time_generator(mid, tt::HashScorer(1, 3.0), tt::Options{});
+  CHECK(!refused.refused.empty());
+  CHECK_EQ(refused.turns, std::size_t{0});
+  CHECK(refused.first[0] < 0 && refused.steps.empty());
+  CHECK(tt::time_generator(start, tt::HashScorer(1, 3.0), tt::Options{}).refused.empty());
+  // A refused position has no figure and is in no cell.
+  const tt::PositionFigures f = tt::position_figures(1, 1, {refused});
+  CHECK_EQ(f.refused, refused.refused);
+  CHECK(f.first[0] < 0);
+  CHECK_EQ(tt::cell_figures({f}, 0, 0).positions, std::size_t{0});
+  CHECK_EQ(tt::cell_figures({f}, 0, -1).positions, std::size_t{0});
+}
+
 TEST(tree_count_exe_by_range_counts_what_it_lists) {
   // t5d-tree-count --by-range on records A and B: two turn starts of each,
   // spread over the record's eligible ones (A's actions 1 and 4 of 0-5, B's 1
@@ -669,6 +707,11 @@ TEST(turngen_time_exe_figures_are_the_arithmetic_of_its_positions) {
   CHECK(contains(out, "A WIDENING STEP is one next() after the first 2 turns"));
   CHECK(contains(out, "scores:  NOT A NETWORK'S - a seeded hash of each option's coordinates"));
   CHECK(contains(json, "\"definition_scores\":\"a seeded hash of each option's coordinates, not a network's\""));
+  // The seed's rule, and the refusals counted (review findings L4, L5).
+  CHECK(contains(out, "seed 1 mixed with each position's 5D Zobrist key"));
+  CHECK(contains(json, "\"score_seed_rule\":\"the seed mixed with each position's 5D Zobrist key\""));
+  CHECK(contains(out, "\nrefused: 0 positions the generator refused"));
+  CHECK(contains(json, "\"refused\":[]"));
 
   // The positions' figures.
   const std::size_t positions = json.find("\"positions\":[");

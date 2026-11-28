@@ -1453,6 +1453,10 @@ A position with fewer than k legal turns, or stopped by its budget first, is cou
 timed at k. The scores are a stand-in for the policy's - a seeded function of each option's
 coordinates, uniform in [-S, S] (a J6 twin scores as its jump), or every option 0 with
 `--flat-scores` - and the output says so: what best-first generation costs depends on them.
+The seed is mixed with each position's 5D Zobrist key, so a position scores alike whatever
+else is timed (review finding L4: it was the seed plus the position's place in the list). A
+position the generator refuses (no turn start, or a score not finite) is counted and printed
+on a "refused:" line and timed nowhere - a refusal, not a usage error (finding L5).
 Positions: the records' turn starts, and with `--synthetic` t5d-bench's classes (the same
 seeds, so the same class positions) - random play, reported apart from the records', never in
 one figure. **Method** (t5d-bench's): one thread; every position timed once a round, round

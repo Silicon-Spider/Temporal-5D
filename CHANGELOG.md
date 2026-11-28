@@ -10,6 +10,36 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - A game's end verdict before the cut; turn-generation scores seeded by the position; a refusal counted (review findings L1, L4, L5)
+
+- **L1** (`python/t5d/engine/netplay.py`): the caller's cut between actions (`should_stop`,
+  `evalrate --max-seconds`) was asked right after an action was recorded, before the next turn
+  start's verdict, so a game that mated, stalemated or reached its limit on the action during
+  which the budget ran out was reported `cut` (result `*`, no winner). The cut is now asked at
+  the top of the loop, after the verdict and the action limit; the mid-action check stays.
+  `test_a_game_that_ends_on_the_action_its_budget_runs_out_in_ends_as_it_ended`
+  (`python/tests/engine/test_evalrate.py`): a mate in one under the flat form with a cut that
+  always says stop ends in checkmate, the cut never asked, and a one-action limit ends at the
+  limit - the old loop reported both cut.
+- **L4** (`engine/tools/turngen_time.*`, `t5d_turngen_time.cpp`): a position's scorer was
+  seeded with the seed plus the position's index, so its scores - and its times - changed with
+  the selection and identical positions scored differently, while the conditions said "seed 1".
+  Now `position_seed`: the seed mixed with the position's 5D Zobrist key; the scores line and
+  the JSON (`score_seed_rule`) say so.
+- **L5** (the same files): a position the generator refuses (`TurnGenerator`'s
+  `std::invalid_argument`: no turn start, or a score not finite) left `run()` for `main`'s
+  usage-error handler (usage text, exit 2). `time_generator` now returns the refusal in
+  `Sample::refused`; the tool counts and prints refused positions ("refused:" line, the JSON's
+  `refused`), times them nowhere and leaves them out of every figure.
+  `turngen_time_seeds_a_position_by_itself_and_counts_a_refusal` holds both, and the tool's test
+  reads the two new lines.
+- `engine/README.md`, `docs/MEASUREMENTS.md`, `docs/BUILD_LOG.md` issue 419 (e), `evalrate`'s
+  docstring: what changed.
+
+Spec: section 15.3's row "Turn generation (flat form) ..." (its tool's scores; issue 419 (e), a
+reading for the user to confirm) and section 15.6's F1 rate command (`evalrate`'s budget); no
+spec text describes either - edit 437 unchanged.
+
 ### 2026-11-29 - Proposed edits 435 and 436 give every place they name its text (review finding M5)
 
 Edit 436 named section 8.2's tree-form bullet as a place to change without quoting it or saying

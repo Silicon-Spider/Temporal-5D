@@ -329,6 +329,29 @@ def test_the_callers_cut_ends_a_game_after_the_decision_in_flight():
 
 
 @requires_engine
+def test_a_game_that_ends_on_the_action_its_budget_runs_out_in_ends_as_it_ended():
+    """Review finding L1 (2026-11-29): the cut between actions is asked after the next turn
+    start's verdict and the action limit, so a game that ends - by rule, or at its limit - on the
+    action during which the budget runs out is reported by how it ended, never as cut. Under the
+    flat form a decision is a whole action, so a ``should_stop`` that always says stop is first
+    asked after the first action: the mate in one ends in checkmate, a one-action limit ends at
+    the limit."""
+    net_cfg = network_config("small")
+    evaluator = RangedEvaluator(build_model(net_cfg, seed=1).eval(), max_batch=4)
+    quiet = dict(hunt=False, settling=False, asset_map=False)
+    mate = PlayConfig(
+        start_fen=("[k4/4Q/1K3/5/5:0:1:w]",), split="flat", playouts=32, batch_size=4, cap_turns=0, cap_boards=0, seed=1, **quiet
+    )
+    calls = []
+    res = play_game(evaluator, mate, net_cfg=net_cfg, should_stop=lambda: calls.append(1) or True)
+    assert (res.end, res.winner, res.result, len(res.actions)) == ("checkmate", 0, "1-0", 1)
+    assert calls == []  # the verdict came first: the cut was never asked
+    limited = play_config("Standard", "flat", 1, playouts=2, batch_size=2, cap_turns=6, max_actions=1)
+    res = play_game(evaluator, limited, net_cfg=net_cfg, should_stop=lambda: True)
+    assert (res.end, res.result, len(res.actions)) == ("action_limit", "*", 1)
+
+
+@requires_engine
 def test_a_run_past_its_budget_reports_the_cut_game_and_starts_no_other(capsys):
     """``--max-seconds``: two games asked and a budget that is spent before the first decision
     returns - the first game is cut after that decision and reported, the second never starts, and

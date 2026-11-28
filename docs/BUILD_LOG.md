@@ -7520,7 +7520,9 @@ edits 303-304; the MT-01/02/03 review fixes (2026-11-02) issue 409 (edit 301 cor
     (e) **the scores** are not a network's: a seeded function of each option's coordinates,
     uniform in [-3, 3] (a J6 twin scores as its jump), or all 0 (every turn ties) - what the
     order costs depends on them, and a trained policy's sharper scores are the pilot run's to
-    time;
+    time; the seed is mixed with each position's 5D Zobrist key, so a position scores alike
+    whatever else is timed (review finding L4 of 2026-11-29: the seed plus the position's place
+    in the list made its scores, and so its times, change with the selection);
     (f) **the positions**: records' turn starts chosen as issue 418 (f) (20 a cell; each
     position once, the middle one of a record's eligible turn starts in a cell - review finding
     H1, 2026-11-29: the first selection timed 20 copies of the Standard start in "< 50 boards,

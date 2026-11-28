@@ -33,6 +33,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "t5d/move.hpp"
@@ -81,8 +82,21 @@ class HashScorer final : public TurnScorer {
   double scale_;
 };
 
+/// The seed of a position's scores: `seed` mixed with the position's 5D
+/// Zobrist key - so a position's scores, and so its times, are a function of
+/// the printed seed and the position alone, whatever its place in the list
+/// (review finding L4 of 2026-11-29: the tool seeded each scorer with the
+/// seed plus the position's index, so the same position scored differently
+/// under another selection).
+std::uint64_t position_seed(std::uint64_t seed, const GameState& position) noexcept;
+
 /// One run of a generator at one turn start.
 struct Sample {
+  /// The generator's refusal - the std::invalid_argument its construction
+  /// threw (the state is no turn start, or a score is not finite) - or empty.
+  /// A refused run has no turn and no time (review finding L5 of 2026-11-29:
+  /// the tool reported a refusal as a usage error).
+  std::string refused;
   std::size_t turns = 0;   ///< turns emitted (at most turns_asked)
   bool exhausted = false;  ///< the generator ran out of legal turns
   bool stopped = false;    ///< its budget stopped it
@@ -93,15 +107,17 @@ struct Sample {
   std::uint64_t nodes = 0;  ///< the generator's search steps at the end
 };
 
-/// Times one generator at `turn_start` (see the header comment). Throws what
-/// TurnGenerator throws (std::invalid_argument for a state that is no turn
-/// start).
+/// Times one generator at `turn_start` (see the header comment). A state the
+/// generator refuses (TurnGenerator's std::invalid_argument: no turn start, or
+/// a score not finite) gives a Sample with `refused` set, nothing timed.
 Sample time_generator(const GameState& turn_start, const TurnScorer& scorer, const Options& options);
 
 /// A position's figures over its rounds.
 struct PositionFigures {
   int boards = 0;
   int mandatory = 0;
+  /// The first round's refusal (Sample::refused): no figure, and in no cell.
+  std::string refused;
   /// The first round's: turns, exhausted and stopped are the same every round.
   std::size_t turns = 0;
   bool exhausted = false;

@@ -1032,8 +1032,9 @@ g, and 4 PyTorch threads (netplay's default and the runbook's candidate).
 **`--max-seconds`** (since 2026-11-29, `lane/engine`): a default F1 game ran past an hour without
 ending, and a run that is killed prints no game line and no totals. With the option, once the
 run's wall time - counted from its first game's start - passes the budget, the game in play
-stops after the decision in flight and is reported like any other, its `end` `"cut"`; no game
-starts after that. The totals and `by_range` include the cut game, and say what was planned
+stops after the decision in flight and is reported like any other, its `end` `"cut"` - unless
+that decision ended the game by rule or at its limit, which then ends it so (review finding
+L1 of 2026-11-29); no game starts after that. The totals and `by_range` include the cut game, and say what was planned
 (`games_planned`, `games_cut`, `games_not_played`); the conditions line records the budget.
 Every figure of a cut game is a count or a sum of seconds over what it played, and every rate is
 a rate of sums, so the figures are valid. What a cut changes is the mix of sizes: a game cut
@@ -2092,7 +2093,8 @@ and 95th percentile over its positions (the times to k) or over their every wide
 the machine's busy fraction read around every round and printed, with the compiler, the
 flags and the CPU. The generator as the search runs it: successors, a node budget of 200,000
 (placeholders there). **The scores are not a network's**: a seeded function of each option's
-coordinates, uniform in [-3, 3] - what best-first generation costs depends on the scores,
+coordinates, uniform in [-3, 3], the seed mixed with each position's 5D Zobrist key (so a
+position scores alike whatever else is timed) - what best-first generation costs depends on the scores,
 and a trained policy's are the pilot run's to time (`--flat-scores` gives the all-ties
 case). Positions: the human games' turn starts chosen as above (every 4th action a record
 plays on from, each position once, at most 20 in a cell, one of a record in a cell - the

@@ -633,10 +633,13 @@ def play_game(
     network's configuration - its register counts and the typed relations it reads.
 
     ``should_stop`` (None: never): the caller's cut - asked after every decision, never inside
-    one. Once it answers true the game ends there with ``end`` ``"cut"``: unscored (result
-    ``*``), an action under way not recorded (the game goes back to its turn start, as at an
-    unsettled choice), its record's Termination naming the cut. A measurement's time budget
-    (``evalrate --max-seconds``), not a rule of play: nothing in the game loop sets it."""
+    one: after a decision that leaves an action under way, and after a completed action once the
+    next turn start's verdict and the action limit have been asked (a game that ends by rule, or
+    at its limit, on the action in which the budget runs out ends so, not cut). Once it answers
+    true the game ends there with ``end`` ``"cut"``: unscored (result ``*``), an action under way
+    not recorded (the game goes back to its turn start, as at an unsettled choice), its record's
+    Termination naming the cut. A measurement's time budget (``evalrate --max-seconds``), not a
+    rule of play: nothing in the game loop sets it."""
     cfg.validate()
     net_cfg = NetConfig() if net_cfg is None else net_cfg
     evs = list(evaluators) if isinstance(evaluators, (list, tuple)) else [evaluators]
@@ -677,6 +680,12 @@ def play_game(
                 break
             if len(res.actions) >= cfg.max_actions:
                 res.end = "action_limit"
+                break
+            if res.actions and should_stop is not None and should_stop():
+                # The caller's cut, between actions - asked after the turn start's verdict and the
+                # action limit, so a game that ended by rule on the action in which the budget ran out
+                # is reported by how it ended, not as cut (review finding L1 of 2026-11-29).
+                res.end = "cut"
                 break
             mover = game.info().to_move
             action: list[Move] = []
@@ -816,9 +825,6 @@ def play_game(
             if turn_start is not None:
                 turn_start.close()
                 turn_start = None
-            if should_stop is not None and should_stop():
-                res.end = "cut"  # the caller's cut, between actions
-                break
         snap = game.snapshot()
         res.final_boards = len(snap.boards)
         res.final_fingerprint = snap.fingerprint

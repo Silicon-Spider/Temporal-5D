@@ -38,7 +38,11 @@
 //   a widening step - one next() after the first --k0 turns (16, the search's
 //     cap), --widen of them (16) at most.
 // A position with fewer than k legal turns, or whose generator its budget
-// stopped first, is counted and not timed at k.
+// stopped first, is counted and not timed at k. A position the generator
+// refuses (no turn start, or a score not finite) is counted and printed, and
+// timed nowhere - a refusal, not a usage error. The scores' seed is mixed
+// with each position's 5D Zobrist key: a position scores alike whatever else
+// is timed.
 //
 // METHOD (t5d-bench's). One thread. Every position is timed once a round,
 // round after round over all of them - INTERLEAVED, so that a drift in the
@@ -253,7 +257,7 @@ void usage(std::FILE* to) {
       "  --k0 N                the turns before the widening steps (16, the search's cap)\n"
       "  --widen N             the widening steps timed (16)\n"
       "  --score-scale S       the options' scores are uniform in [-S, S] (3)\n"
-      "  --score-seed N        ... a function of this seed and their coordinates (1)\n"
+      "  --score-seed N        ... a function of this seed, the position and their coordinates (1)\n"
       "  --flat-scores         every option scores 0: every turn ties\n"
       "method:\n"
       "  --rounds R            rounds over every position, after one warm-up round (7)\n"
@@ -302,6 +306,7 @@ struct Position {
   std::size_t playable = 0;
   t5d::GameState state;
   std::vector<tt::Sample> rounds;
+  std::string refused;  // the generator's refusal (tt::Sample::refused): not timed, in no figure
 };
 
 std::string summary_json(const cells::Summary& s) {
@@ -420,8 +425,10 @@ int run(const Options& o) {
   const bool pinned = o.pin >= 0 && pin_current_thread(o.pin);
   std::vector<tt::HashScorer> scorers;
   scorers.reserve(positions.size());
-  for (std::size_t i = 0; i < positions.size(); ++i) {
-    scorers.emplace_back(o.score_seed + i, o.flat_scores ? 0.0 : o.score_scale);
+  for (const Position& p : positions) {
+    // The printed seed and the position alone (review finding L4): never the
+    // position's place in the list.
+    scorers.emplace_back(tt::position_seed(o.score_seed, p.state), o.flat_scores ? 0.0 : o.score_scale);
   }
 
   std::printf("t5d-turngen-time %s - design spec 15.3, \"Turn generation (flat form): time to the first k legal "
@@ -461,7 +468,8 @@ int run(const Options& o) {
               o.flat_scores ? "every option scores 0, so every turn ties"
                             : ("a seeded hash of each option's coordinates, uniform in [-" + fixed(o.score_scale, 2) +
                                ", " + fixed(o.score_scale, 2) + "], seed " + std::to_string(o.score_seed) +
-                               " (a J6 twin scores as its jump)")
+                               " mixed with each position's 5D Zobrist key, so a position scores alike whatever "
+                               "else is timed (a J6 twin scores as its jump)")
                                   .c_str());
   std::printf("method:  %d interleaved rounds over every position after a warm-up round; a position's figure the "
               "median over its rounds, a cell's the median and 95th percentile over its positions (or their every "
@@ -479,7 +487,12 @@ int run(const Options& o) {
     const CpuTimes before = cpu_times();
     if (round == 1) counted_from = before;
     for (std::size_t i = 0; i < positions.size(); ++i) {
+      if (!positions[i].refused.empty()) continue;
       tt::Sample s = tt::time_generator(positions[i].state, scorers[i], o.timing);
+      if (!s.refused.empty()) {
+        positions[i].refused = s.refused;  // a refusal, counted and printed (review finding L5)
+        continue;
+      }
       sink += s.turns + s.nodes;
       if (round > 0) positions[i].rounds.push_back(std::move(s));
     }
@@ -505,12 +518,23 @@ int run(const Options& o) {
   std::printf("run:     %zu positions x %d rounds in %.1f s (sink %llu)\n", positions.size(), o.rounds + 1, seconds,
               static_cast<unsigned long long>(sink));
 
+  // A position the generator refused is counted and printed - a refusal, not
+  // a usage error (review finding L5) - and is in no figure.
+  std::size_t refused = 0;
+  for (const Position& p : positions) refused += p.refused.empty() ? 0u : 1u;
+  std::printf("refused: %zu position%s the generator refused (no turn start, or a score not finite): not timed, in "
+              "no figure\n",
+              refused, refused == 1 ? "" : "s");
+  for (const Position& p : positions) {
+    if (!p.refused.empty()) std::printf("  %s: %s\n", p.label.c_str(), p.refused.c_str());
+  }
   std::vector<tt::PositionFigures> of_records;
   std::vector<tt::PositionFigures> of_synthetic;
   std::vector<tt::PositionFigures> every;
   for (const Position& p : positions) {
     every.push_back(tt::position_figures(p.boards, p.mandatory, p.rounds));
-    (p.synthetic ? of_synthetic : of_records).push_back(every.back());
+    every.back().refused = p.refused;
+    if (p.refused.empty()) (p.synthetic ? of_synthetic : of_records).push_back(every.back());
   }
   print_group("RECORDS", of_records);
   if (o.synthetic) print_group("SYNTHETIC (random play: for cost only)", of_synthetic);
@@ -518,6 +542,11 @@ int run(const Options& o) {
     std::printf("\nPOSITIONS (seconds: to turns 1, 8, 32; the widening steps' median)\n");
     for (std::size_t i = 0; i < positions.size(); ++i) {
       const tt::PositionFigures& f = every[i];
+      if (!f.refused.empty()) {
+        std::printf("  %s: %d boards, %d mandatory, %zu playable; refused: %s\n", positions[i].label.c_str(), f.boards,
+                    f.mandatory, positions[i].playable, f.refused.c_str());
+        continue;
+      }
       std::printf("  %s: %d boards, %d mandatory, %zu playable; %zu turns%s%s; %s %s %s; %s\n",
                   positions[i].label.c_str(), f.boards, f.mandatory, positions[i].playable, f.turns,
                   f.exhausted ? " (exhausted)" : "", f.stopped ? " (stopped by the budget)" : "",
@@ -539,7 +568,8 @@ int run(const Options& o) {
          std::to_string(o.timing.generator_nodes) + ",\"k0\":" + std::to_string(o.timing.k0) + ",\"widen\":" +
          std::to_string(o.timing.widen) + ",\"scores\":" + json_string(o.flat_scores ? "flat" : "hash") +
          ",\"score_scale\":" + fixed(o.flat_scores ? 0.0 : o.score_scale, 3) + ",\"score_seed\":" +
-         std::to_string(o.score_seed) + ",\"rounds\":" + std::to_string(o.rounds) + ",\"warm_up_rounds\":1" +
+         std::to_string(o.score_seed) + ",\"score_seed_rule\":\"the seed mixed with each position's 5D Zobrist key\"" +
+         ",\"rounds\":" + std::to_string(o.rounds) + ",\"warm_up_rounds\":1" +
          ",\"every\":" + std::to_string(o.select.every) + ",\"min_action\":" + std::to_string(o.select.min_action) +
          ",\"max_per_cell\":" + std::to_string(o.select.max_per_cell) + ",\"per_record\":" +
          std::to_string(o.select.per_record) + ",\"synthetic_games\":" + std::to_string(o.synthetic ? o.games : 0) +
@@ -556,6 +586,15 @@ int run(const Options& o) {
          std::to_string(sel.stopped_early) + ",\"turn_starts\":" + std::to_string(sel.turn_starts) +
          ",\"duplicates\":" + std::to_string(sel.duplicates) + ",\"eligible\":" + std::to_string(eligible) +
          ",\"no_mandatory\":" + std::to_string(sel.no_mandatory) + ",\"taken\":" + std::to_string(from_records) + "}";
+    j += ",\"refused\":[";
+    bool first_refusal = true;
+    for (const Position& p : positions) {
+      if (p.refused.empty()) continue;
+      j += std::string(first_refusal ? "" : ",") + "{\"label\":" + json_string(p.label) + ",\"why\":" +
+           json_string(p.refused) + "}";
+      first_refusal = false;
+    }
+    j += "]";
     j += ",\"groups\":[" + group_json("records", of_records);
     if (o.synthetic) j += "," + group_json("synthetic", of_synthetic);
     j += "]";

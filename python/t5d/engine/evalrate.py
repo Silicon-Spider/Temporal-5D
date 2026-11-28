@@ -302,7 +302,8 @@ def play(
 
     ``max_seconds`` (0: none) bounds the run's wall time, counted from this call by ``clock``: the
     game in play when it passes stops after the decision in flight and is reported like any other,
-    its ``end`` ``"cut"`` (``netplay.play_game``'s ``should_stop``); no game is started after it.
+    its ``end`` ``"cut"`` (``netplay.play_game``'s ``should_stop``) - unless that decision ended the
+    game by rule or at its limit, which then ends it so; no game is started after it.
     The first game always starts. Every figure of a cut game is a count or a sum of seconds over
     what it did play, so the rates stay rates of sums; what the cut changes is the mix of position
     sizes - a cut game never reached its later, larger positions."""

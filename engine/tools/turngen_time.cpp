@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 
 #include "t5d/search.hpp"
@@ -32,6 +33,10 @@ std::uint64_t fold(std::uint64_t h, std::int64_t v) noexcept { return mix(h ^ st
 double median_of(std::vector<double> v) { return cells::summarise(std::move(v)).median; }
 
 }  // namespace
+
+std::uint64_t position_seed(std::uint64_t seed, const GameState& position) noexcept {
+  return mix(seed ^ mix(position.zobrist()));
+}
 
 std::size_t turns_asked(const Options& options) noexcept {
   return std::max(kFirst[kFirsts - 1], options.k0 + options.widen);
@@ -66,8 +71,15 @@ Sample time_generator(const GameState& turn_start, const TurnScorer& scorer, con
   s.steps.reserve(options.widen);  // before the clock starts
   const SearchBudget budget =
       options.generator_nodes == 0 ? SearchBudget::unlimited() : SearchBudget::nodes(options.generator_nodes);
+  std::optional<TurnGenerator> made;
   const Clock::time_point t0 = Clock::now();
-  TurnGenerator generator(turn_start, scorer, options.unit, budget);
+  try {
+    made.emplace(turn_start, scorer, options.unit, budget);
+  } catch (const std::invalid_argument& refusal) {
+    s.refused = refusal.what();  // counted and reported by the caller: no time
+    return s;
+  }
+  TurnGenerator& generator = *made;
   while (s.turns < most) {
     const Clock::time_point before = Clock::now();
     const std::optional<GeneratedTurn> turn = generator.next();
@@ -90,6 +102,8 @@ PositionFigures position_figures(int boards, int mandatory, const std::vector<Sa
   f.boards = boards;
   f.mandatory = mandatory;
   if (rounds.empty()) return f;
+  f.refused = rounds.front().refused;
+  if (!f.refused.empty()) return f;
   f.turns = rounds.front().turns;
   f.exhausted = rounds.front().exhausted;
   f.stopped = rounds.front().stopped;
@@ -118,7 +132,7 @@ CellFigures cell_figures(const std::vector<PositionFigures>& positions, int rang
   std::vector<double> steps;
   for (const PositionFigures& p : positions) {
     const int cell = cells::cell_of(p.boards, p.mandatory);
-    if (cell < 0 || cell / cells::kMandatory != range) continue;
+    if (!p.refused.empty() || cell < 0 || cell / cells::kMandatory != range) continue;
     if (cls >= 0 && cell % cells::kMandatory != cls) continue;
     ++c.positions;
     if (p.exhausted) ++c.exhausted;
