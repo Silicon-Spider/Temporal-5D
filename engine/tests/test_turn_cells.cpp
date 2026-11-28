@@ -219,8 +219,9 @@ TEST(turn_cells_the_tree_forms_two_ratios) {
 
 TEST(turn_cells_takes_the_turn_starts_its_options_say) {
   const std::vector<t5d::tools::RecordRef> refs = written_records("turn-cells-select");
-  // Every second turn start, no cap that binds: A's 0, 2, 4; B's 0, 2; C's 0
-  // (it stops at its third action: the two turn starts before it stand).
+  // Every second turn start, no cap that binds: A's 0, 2, 4; B's 2 - its 0 is
+  // the Standard start, A's 0 again; C none - it stops at its third action,
+  // and its turn starts 0 and 1 (C opens as A does, 1. e3 / e6) are A's.
   cells::SelectOptions o;
   o.every = 2;
   o.max_per_cell = 10;
@@ -230,11 +231,12 @@ TEST(turn_cells_takes_the_turn_starts_its_options_say) {
   CHECK_EQ(every_second.stopped_early, std::size_t{1});
   CHECK_EQ(every_second.turn_starts, std::size_t{6 + 4 + 2});  // each record's last position is not one
   CHECK_EQ(every_second.no_mandatory, std::size_t{0});
-  CHECK_EQ(every_second.eligible[0], std::size_t{6});
-  REQUIRE_EQ(every_second.starts.size(), std::size_t{6});
-  const char* const records[6] = {"a", "a", "a", "b", "b", "c"};
-  const std::size_t actions[6] = {0, 2, 4, 0, 2, 0};
-  for (std::size_t i = 0; i < 6; ++i) {
+  CHECK_EQ(every_second.duplicates, std::size_t{2});  // B's 0 and C's 0: the start, met in A
+  CHECK_EQ(every_second.eligible[0], std::size_t{4});
+  REQUIRE_EQ(every_second.starts.size(), std::size_t{4});
+  const char* const records[4] = {"a", "a", "a", "b"};
+  const std::size_t actions[4] = {0, 2, 4, 2};
+  for (std::size_t i = 0; i < 4; ++i) {
     const cells::TurnStart& s = every_second.starts[i];
     CHECK_EQ(s.record, std::string(records[i]));
     CHECK_EQ(s.action, actions[i]);
@@ -244,22 +246,28 @@ TEST(turn_cells_takes_the_turn_starts_its_options_say) {
     CHECK_EQ(s.cell, 0);
     CHECK_EQ(static_cast<int>(s.state.multiverse().board_count()), s.boards);
   }
-  // One of a record in a cell: each record's first.
+  // One of a record in a cell: the middle one of the record's eligible turn
+  // starts there - A's 2 (of 0, 2, 4), B's 2 (its only one); C has none.
   o.per_record = 1;
   const cells::StartSelection one_each = cells::select_turn_starts(refs, o);
-  REQUIRE_EQ(one_each.starts.size(), std::size_t{3});
-  CHECK_EQ(one_each.starts[0].record + one_each.starts[1].record + one_each.starts[2].record, std::string("abc"));
-  CHECK_EQ(one_each.eligible[0], std::size_t{6});  // eligible is not what was taken
-  // Two in a cell at most, every turn start: A's first two fill it.
+  REQUIRE_EQ(one_each.starts.size(), std::size_t{2});
+  CHECK_EQ(one_each.starts[0].record + one_each.starts[1].record, std::string("ab"));
+  CHECK_EQ(one_each.starts[0].action, std::size_t{2});
+  CHECK_EQ(one_each.starts[1].action, std::size_t{2});
+  CHECK_EQ(one_each.eligible[0], std::size_t{4});  // eligible is not what was taken
+  // Two in a cell at most, every turn start: A's six spread over the two -
+  // the middles of 0-2 and 3-5, its 1 and 4 - fill it.
   o = cells::SelectOptions{};
   o.every = 1;
   o.max_per_cell = 2;
   o.per_record = 10;
   const cells::StartSelection capped = cells::select_turn_starts(refs, o);
   REQUIRE_EQ(capped.starts.size(), std::size_t{2});
-  CHECK_EQ(capped.starts[1].record, std::string("a"));
-  CHECK_EQ(capped.starts[1].action, std::size_t{1});
-  CHECK_EQ(capped.eligible[0], std::size_t{12});
+  CHECK_EQ(capped.starts[0].record + capped.starts[1].record, std::string("aa"));
+  CHECK_EQ(capped.starts[0].action, std::size_t{1});
+  CHECK_EQ(capped.starts[1].action, std::size_t{4});
+  CHECK_EQ(capped.eligible[0], std::size_t{6 + 3});  // A's six, B's 1 to 3; B's 0 and C's 0, 1 met before
+  CHECK_EQ(capped.duplicates, std::size_t{3});
   // From action 3: A's 3, 4, 5 and B's 3.
   o.max_per_cell = 10;
   o.min_action = 3;
@@ -267,6 +275,7 @@ TEST(turn_cells_takes_the_turn_starts_its_options_say) {
   REQUIRE_EQ(late.starts.size(), std::size_t{4});
   CHECK_EQ(late.starts[0].action, std::size_t{3});
   CHECK_EQ(late.starts[3].record, std::string("b"));
+  CHECK_EQ(late.duplicates, std::size_t{0});
   // A record that cannot be read is counted and gives nothing.
   const cells::StartSelection missing = cells::select_turn_starts({{"x", "no-such-record.5dpgn"}}, o);
   CHECK_EQ(missing.records, std::size_t{1});
@@ -279,6 +288,73 @@ TEST(turn_cells_takes_the_turn_starts_its_options_say) {
         which == 3 ? -1 : 0;
     CHECK_THROWS_AS(cells::select_turn_starts(refs, bad), std::invalid_argument);
   }
+}
+
+TEST(turn_cells_takes_a_position_the_records_share_once) {
+  // Review finding H1 (lane/engine's re-audit gaps): four Standard games that
+  // open alike - the human games are all one variant, so every record's start
+  // is one position, and openings repeat - under the tools' defaults (every
+  // 4th action, one of a record in a cell). Before, each record gave its
+  // action 0 - the same position - to the cell "< 50 boards, 1 mandatory",
+  // which filled with copies of the start. Now a position is taken once,
+  // where it is first met; its later occurrences are counted as duplicates.
+  const std::string dir = (std::filesystem::path(T5D_TEST_SCRATCH) / "turn-cells-shared").string();
+  std::filesystem::create_directories(dir);
+  // All four share 1. e3 / e6 2. Nf3 / Nf6 (actions 0 to 4); P and Q share
+  // 3. Nc3 / Nc6 as well (to action 6), then go apart at 4.; R and S leave
+  // the others at 3.
+  const char* const texts[4] = {
+      "1. e3 / e6\n2. Nf3 / Nf6\n3. Nc3 / Nc6\n4. Bb5 / Bb4\n5. a3 / a6\n",
+      "1. e3 / e6\n2. Nf3 / Nf6\n3. Nc3 / Nc6\n4. Be2 / Be7\n5. h3 / h6\n",
+      "1. e3 / e6\n2. Nf3 / Nf6\n3. d3 / d6\n4. Be2 / Be7\n5. h3 / h6\n",
+      "1. e3 / e6\n2. Nf3 / Nf6\n3. b3 / b6\n4. Bb2 / Bb7\n5. a3 / a6\n",
+  };
+  const char* const names[4] = {"p", "q", "r", "s"};
+  std::vector<t5d::tools::RecordRef> refs;
+  for (int i = 0; i < 4; ++i) {
+    write(dir + "/" + names[i] + ".5dpgn", texts[i]);
+    refs.push_back({names[i], dir + "/" + names[i] + ".5dpgn"});
+  }
+  // Every 2nd action, nothing capped: P's 0, 2, 4, 6, 8; Q's 8 (its 0 to 6 are
+  // P's); R's 6, 8 and S's 6, 8 (their 0, 2, 4 are P's).
+  cells::SelectOptions o;
+  o.every = 2;
+  o.max_per_cell = 100;
+  o.per_record = 100;
+  const cells::StartSelection all = cells::select_turn_starts(refs, o);
+  CHECK_EQ(all.records, std::size_t{4});
+  CHECK_EQ(all.stopped_early, std::size_t{0});
+  CHECK_EQ(all.turn_starts, std::size_t{4 * 10});  // 10 actions each: a turn start before each
+  CHECK_EQ(all.duplicates, std::size_t{4 + 3 + 3});
+  CHECK_EQ(all.eligible[0], std::size_t{5 + 1 + 2 + 2});
+  REQUIRE_EQ(all.starts.size(), std::size_t{10});
+  const std::string want = "p0 p2 p4 p6 p8 q8 r6 r8 s6 s8";
+  std::string got;
+  for (const cells::TurnStart& s : all.starts) {
+    got += (got.empty() ? "" : " ") + s.record + std::to_string(s.action);
+  }
+  CHECK_EQ(got, want);
+  // No two taken positions alike - by the key and by the states themselves.
+  for (std::size_t i = 0; i < all.starts.size(); ++i) {
+    for (std::size_t j = i + 1; j < all.starts.size(); ++j) {
+      CHECK(!(all.starts[i].state == all.starts[j].state));
+      CHECK(all.starts[i].state.zobrist() != all.starts[j].state.zobrist());
+    }
+  }
+  // The tools' defaults (every 4th action, one of a record in a cell, the
+  // middle one of its eligible turn starts there): P's 4 (of 0, 4, 8); Q's,
+  // R's and S's 0 and 4 are P's, so each gives its 8 - never the start four
+  // times.
+  o = cells::SelectOptions{};
+  const cells::StartSelection defaults = cells::select_turn_starts(refs, o);
+  REQUIRE_EQ(defaults.starts.size(), std::size_t{4});
+  got.clear();
+  for (const cells::TurnStart& s : defaults.starts) {
+    got += (got.empty() ? "" : " ") + s.record + std::to_string(s.action);
+  }
+  CHECK_EQ(got, std::string("p4 q8 r8 s8"));
+  CHECK_EQ(defaults.duplicates, std::size_t{2 + 2 + 2});  // Q's, R's and S's 0 and 4 are P's
+  CHECK_EQ(defaults.eligible[0], std::size_t{3 + 1 + 1 + 1});
 }
 
 TEST(turngen_time_a_positions_figure_is_the_median_over_its_rounds) {
@@ -456,8 +532,10 @@ TEST(turngen_time_times_a_generator_as_it_runs) {
 }
 
 TEST(tree_count_exe_by_range_counts_what_it_lists) {
-  // t5d-tree-count --by-range on records A and B: two turn starts of each
-  // (actions 0 and 1; < 50 boards, one mandatory board), the ply split and the
+  // t5d-tree-count --by-range on records A and B: two turn starts of each,
+  // spread over the record's eligible ones (A's actions 1 and 4 of 0-5, B's 1
+  // and 3 of 1-3 - B's 0 is the start, A's; < 50 boards, one mandatory
+  // board), the ply split and the
   // tree form with no gate, 12 evaluations a search. The JSON's cell figures
   // are the arithmetic of the counts it lists; with no gate no mid-turn node
   // is evaluated, so every complete turn costs exactly one evaluation; and
@@ -474,6 +552,9 @@ TEST(tree_count_exe_by_range_counts_what_it_lists) {
   const std::string json = read_all(json_path);
   CHECK(contains(out, "t5d-tree-count --by-range"));
   CHECK(contains(out, "counted 4: at most 4 in a cell, 2 of one record in a cell"));
+  // A position taken once (review finding H1): B's start is A's, counted and printed.
+  CHECK(contains(out, "\n             1 turn starts at those action indices were a position an earlier record had"));
+  CHECK(contains(json, "\"duplicates\":1,"));
   // A figure carries the definition it was counted under (build-log issue 418).
   CHECK(contains(out, "a COMPLETE TURN is an evaluated turn start below the root"));
   CHECK(contains(out, "the root's own evaluation is left out on both sides"));
@@ -545,19 +626,22 @@ TEST(tree_count_exe_by_range_counts_what_it_lists) {
 }
 
 TEST(turngen_time_exe_figures_are_the_arithmetic_of_its_positions) {
-  // t5d-turngen-time on record A's first two turn starts (the Standard start
-  // and the position after 1. e3: 20 legal turns each, no board to travel to -
-  // turn 8 reached, turn 32 never), 2 rounds after the warm-up, 3 widening
-  // steps after the first 2 turns: the cell's figures are the medians and
-  // 95th percentiles of the positions' figures it lists, and a turn no
-  // position reached has a count and no time. The arithmetic, not a speed.
+  // t5d-turngen-time on a record of one turn, 1. e3 / e6: its two turn starts
+  // (the Standard start and the position after 1. e3: 20 legal turns each, no
+  // board to travel to - turn 8 reached, turn 32 never), 2 rounds after the
+  // warm-up, 3 widening steps after the first 2 turns: the cell's figures are
+  // the medians and 95th percentiles of the positions' figures it lists, and
+  // a turn no position reached has a count and no time. The arithmetic, not a
+  // speed.
   namespace fs = std::filesystem;
-  const std::vector<t5d::tools::RecordRef> refs = written_records("turngen-time");
   const fs::path dir = fs::path(T5D_TEST_SCRATCH) / "turngen-time";
+  fs::create_directories(dir);
+  const std::string opening = (dir / "opening.5dpgn").string();
+  write(opening, "1. e3 / e6\n");
   const fs::path json_path = dir / "turngen-time.json";
   REQUIRE_EQ(run_tool(T5D_TURNGEN_TIME_EXE,
                       {"--every", "1", "--max-per-cell", "2", "--per-record", "2", "--rounds", "2", "--k0", "2",
-                       "--widen", "3", "--per-position", "--json", json_path.string(), refs[0].path},
+                       "--widen", "3", "--per-position", "--json", json_path.string(), opening},
                       dir / "stdout.txt", dir / "stderr.txt"),
              0);
   const std::string out = read_all(dir / "stdout.txt");

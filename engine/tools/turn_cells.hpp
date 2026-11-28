@@ -80,8 +80,9 @@ struct SelectOptions {
   int min_action = 0;
   /// Taken: at most this many in a cell ...
   int max_per_cell = 25;
-  /// ... and at most this many of one record in a cell (a cell's turn starts
-  /// then come from different games).
+  /// ... and at most this many of one record in a cell, spread over the
+  /// record's eligible turn starts there (a cell's turn starts then come from
+  /// different games, and from across each game's play).
   int per_record = 1;
 };
 
@@ -103,9 +104,15 @@ struct StartSelection {
   std::size_t stopped_early = 0;
   /// Turn starts their records play a further action from.
   std::size_t turn_starts = 0;
+  /// Turn starts at an eligible action index whose POSITION an earlier record
+  /// had at one: left out, in no cell and not eligible. A position is
+  /// considered once, where it is first met in the records' order. (A 5D
+  /// position holds every board played, so it recurs only where records share
+  /// their play up to it - their opening; never within one record.)
+  std::size_t duplicates = 0;
   /// Eligible turn starts with no mandatory board: filed in no cell.
   std::size_t no_mandatory = 0;
-  /// Eligible turn starts, by cell.
+  /// Eligible turn starts - distinct positions - by cell.
   std::array<std::size_t, kCells> eligible{};
   /// The turn starts taken, in the records' order.
   std::vector<TurnStart> starts;
@@ -115,10 +122,24 @@ struct StartSelection {
 /// replayed under the standard rules (royal safety tested: a record that
 /// plays an illegal action stops there). A turn start is ELIGIBLE when its
 /// record plays a further action from it - so it is no game end, and no
-/// detector is asked - and its action index passes `options`; it is TAKEN
-/// while its cell and its record's share of the cell have room. The record's
-/// last position is never taken. Throws std::invalid_argument for an option
-/// below its least (every, max_per_cell, per_record: 1; min_action: 0).
+/// detector is asked - its action index passes `options`, and its position
+/// was not met before at an eligible action index (StartSelection::duplicates;
+/// the position's identity is the search's graph's for a transposition - the
+/// 5D Zobrist key, the states then compared whole, GameState's operator==,
+/// MCGS's NodeKey::State - so every record's start, the same variant's, is
+/// one position, taken once). So no position is taken twice. TAKEN: of a
+/// record's n eligible turn starts in a cell, k = the least of per_record, the
+/// room left in the cell (max_per_cell less those taken from earlier records)
+/// and n - spread over the n in action order, the middle one of each of k
+/// equal parts (index (2i + 1) n / (2k), i = 0 .. k - 1; for k = 1 the middle
+/// one), never simply the first k: with one a record a cell then holds
+/// positions from across its records' play, not every record's first
+/// eligible index (review finding H1: before, the cell "< 50 boards, 1
+/// mandatory" held 25 copies of the start; with the copies removed but the
+/// first still taken, 24 of 25 positions at actions 4 and 8). The record's
+/// last position is never taken. `starts` lists a record's in action order.
+/// Throws std::invalid_argument for an option below its least (every,
+/// max_per_cell, per_record: 1; min_action: 0).
 StartSelection select_turn_starts(const std::vector<RecordRef>& records, const SelectOptions& options);
 
 /// What one search from a turn start counted (t5d-tree-count): the root is a

@@ -10,6 +10,44 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - The turn-start selection takes each position once, spread over a record's play (review finding H1)
+
+The review of `lane/engine`'s re-audit gaps (25a6949..d9522aa) found that the selection
+behind both of section 15.3's turn-row tools (`t5d-tree-count --by-range`,
+`t5d-turngen-time`) filled the cell holding most turns - "< 50 boards, 1 mandatory" - with
+copies of one position: the human games are all one variant, every record's action 0 is
+eligible, and a record gave the cell its first eligible turn start, so 25 records gave 25
+copies of the Standard start (20 for the timing tool), and the cell's figure would have been
+the opening's.
+
+- `engine/tools/turn_cells.cpp`, `turn_cells.hpp` (`select_turn_starts`): a turn start at an
+  eligible action index whose position an earlier record had is left out and counted
+  (`StartSelection::duplicates`); the position's identity is the search graph's for a
+  transposition - the 5D Zobrist key, the states then compared whole (`GameState`'s `==`,
+  MCGS's `NodeKey::State`). With the copies removed, the cell still held 24 of 25 positions at
+  actions 4 and 8, and a `--min-action` default only moved the whole cell to that index
+  (measured at 8, 12, 16 and 20: 25 of 25 there each time) - so a record's share of a cell is
+  now spread over its eligible turn starts there (of n, k taken: the middle of each of k equal
+  parts; the middle one for k = 1) and `--min-action` stays 0. On the human games: 5,749
+  distinct positions eligible, 1,868 duplicates, 191 counted; that cell at actions 8 to 28,
+  median 16.
+- `t5d-tree-count --by-range` and `t5d-turngen-time` print the duplicates and the spread rule in
+  their conditions lines, and the JSON's `selection` gains `duplicates` (the timing tool's JSON
+  gains a `selection` object).
+- `engine/tests/test_turn_cells.cpp`: `turn_cells_takes_a_position_the_records_share_once` (four
+  records sharing an opening: each shared position taken once, the duplicates counted, no two
+  taken positions alike, the tools' defaults never taking the start twice); the selection and
+  tool tests' expectations follow the rule (the timing tool's test now runs a one-turn record,
+  so that its two positions are still the start and the position after 1. e3).
+- `engine/README.md`, `docs/MEASUREMENTS.md` (both commands' conditions; the tree count's 191
+  turn starts and its expected time), `docs/BUILD_LOG.md` issues 418 (f) and 419 (f): the rule
+  and why.
+
+Spec: section 15.3's rows "Tree form: evaluations per complete turn ..." and "Turn generation
+(flat form) ..." (their tools' turn starts; build-log issues 418 (f) and 419 (f), readings for
+the user to confirm); no spec text describes which turn starts are taken, and proposed edits
+436 and 437 do not name them - unchanged.
+
 ### 2026-11-29 - The whole engine suite with `--long`, recorded; the lane's log brought up to its commits (issue 417)
 
 - `docs/BUILD_LOG.md`:

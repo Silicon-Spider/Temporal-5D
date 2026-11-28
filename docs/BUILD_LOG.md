@@ -7469,9 +7469,22 @@ edits 303-304; the MT-01/02/03 review fixes (2026-11-02) issue 409 (edit 301 cor
     (e) **the cells**: 6b″'s ranges by 1, 2, 3 and 4 or more mandatory boards at the turn's
     start; a figure is the median and 95th percentile over a cell's turn starts;
     (f) **which turn starts**: those a record plays on from (so no game end, and no detector
-    asked), every 4th action, at most 25 in a cell and one of a record in a cell - a function
-    of the records' order and those numbers. The human games have no turn start at 200 boards
-    or more (§8.2), so that range is empty on them. Counts, deterministic: no quiet machine
+    asked), every 4th action, **each position once** - where it is first met in the records'
+    order, its identity the search graph's for a transposition (the 5D Zobrist key, the states
+    then compared whole: `GameState`'s `==`, MCGS's `NodeKey::State`), so an opening the
+    records share - every record's start among them, the human games being one variant - is
+    taken at most once and its later meetings are counted as duplicates and printed - at most
+    25 in a cell and one of a record in a cell, **the middle one of the record's eligible turn
+    starts there** (k of a record: the middles of k equal parts) - a function of the records'
+    order and those numbers. The human games have no turn start at 200 boards or more (§8.2),
+    so that range is empty on them. *Review finding H1 (2026-11-29):* the first selection took
+    each record's first eligible turn start in a cell, so "< 50 boards, 1 mandatory" - the cell
+    holding most turns - held 25 copies of the Standard start; with the copies removed it held
+    24 of 25 positions at actions 4 and 8, and a `--min-action` default only moved the whole
+    cell to that one index (measured at 8, 12, 16 and 20: 25 of 25 there each time) - so the
+    record's share is spread over its eligible turn starts and `--min-action` stays 0.
+    Measured on the human games (the selection alone, 2026-11-29): 5,749 distinct positions
+    eligible, 1,868 duplicates left out, 191 counted; that cell at actions 8 to 28, median 16. Counts, deterministic: no quiet machine
     needed. The command is in docs/MEASUREMENTS.md, not yet run. Edit 436.
     **For the user to confirm:** (a) to (f) are the build's readings, none a ruling (the main
     loop, 2026-11-28: they stand until the user says otherwise). The tool prints (a) to (c) in
@@ -7495,8 +7508,11 @@ edits 303-304; the MT-01/02/03 review fixes (2026-11-02) issue 409 (edit 301 cor
     uniform in [-3, 3] (a J6 twin scores as its jump), or all 0 (every turn ties) - what the
     order costs depends on them, and a trained policy's sharper scores are the pilot run's to
     time;
-    (f) **the positions**: records' turn starts chosen as issue 418 (f) (20 a cell), and
-    t5d-bench's synthetic classes (random play, 100-600 boards), reported apart;
+    (f) **the positions**: records' turn starts chosen as issue 418 (f) (20 a cell; each
+    position once, the middle one of a record's eligible turn starts in a cell - review finding
+    H1, 2026-11-29: the first selection timed 20 copies of the Standard start in "< 50 boards,
+    1 mandatory"), and t5d-bench's synthetic classes (random play, 100-600 boards), reported
+    apart;
     (g) **the method** is t5d-bench's: one thread, interleaved rounds after a warm-up, a
     position's figure the median over its rounds, the machine's load read around every round.
     A timing: the quiet-machine block's. The command is in docs/MEASUREMENTS.md, not yet

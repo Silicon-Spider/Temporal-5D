@@ -44,13 +44,18 @@
 // (one path a line, '#' lines skipped; relative paths from --record-root) -
 // are replayed in order under the standard rules, and a turn start is
 // ELIGIBLE when its record plays a further action from it (so it is no game
-// end: no detector is asked) and its action index is --min-action or more and
-// a multiple of --every. Each is filed in its CELL - board-count range (< 50,
-// 50-99, 100-199, 200+) and mandatory boards (1, 2, 3, 4+; tools/turn_cells.hpp)
-// - and COUNTED while the cell wants one: at most --max-per-cell in a cell,
-// and at most --per-record of one record in a cell, so that a cell's turn
-// starts come from different games. The choice is a function of the records'
-// order and these four numbers alone. At each counted turn start every arm
+// end: no detector is asked), its action index is --min-action or more and a
+// multiple of --every, and its position was not met before at such an index
+// (an opening the records share is one position: considered once, where it
+// is first met, the later ones counted as duplicates and printed). Each is
+// filed in its CELL - board-count range (< 50, 50-99, 100-199, 200+) and
+// mandatory boards (1, 2, 3, 4+; tools/turn_cells.hpp) - and COUNTED while
+// the cell wants one: at most --max-per-cell in a cell, and at most
+// --per-record of one record in a cell, spread over the record's eligible
+// turn starts there (the middle one for one a record), so that a cell's turn
+// starts are different positions from different games and from across each
+// game's play. The choice is a function of the records' order and these four
+// numbers alone. At each counted turn start every arm
 // asked for (--arms) searches once, to --evaluations evaluations (playouts
 // unbounded), and gives (turn_cells.hpp):
 //   evaluations per complete turn  (evaluated turn starts below the root +
@@ -367,9 +372,15 @@ int by_range(const RangeOptions& o) {
               "end: what they gave before is kept)\n",
               sel.records, sel.stopped_early);
   std::printf("turn starts: %zu their records play on from (none a game end); eligible - the action index %d or more "
-              "and a multiple of %d - %zu; counted %zu: at most %d in a cell, %d of one record in a cell\n",
+              "and a multiple of %d, a position not met before - %zu; counted %zu: at most %d in a cell, %d of one "
+              "record in a cell, spread over the record's eligible turn starts there (the middle one of each of as "
+              "many equal parts)\n",
               sel.turn_starts, o.select.min_action, o.select.every, eligible, starts.size(), o.select.max_per_cell,
               o.select.per_record);
+  std::printf("             %zu turn starts at those action indices were a position an earlier record had (an "
+              "opening the records share; the 5D Zobrist key, the states then compared whole) and were left out - "
+              "each position counted once, where first met\n",
+              sel.duplicates);
   if (sel.no_mandatory > 0) {
     std::printf("             %zu eligible turn starts with no mandatory board are filed in no cell\n", sel.no_mandatory);
   }
@@ -427,8 +438,8 @@ int by_range(const RangeOptions& o) {
          ",\"definition_inherited_per_evaluation\":\"mid-turn nodes expanded without the network / evaluations\"}";
     j += ",\"selection\":{\"records\":" + std::to_string(sel.records) + ",\"stopped_early\":" +
          std::to_string(sel.stopped_early) + ",\"turn_starts\":" + std::to_string(sel.turn_starts) +
-         ",\"eligible\":" + std::to_string(eligible) + ",\"no_mandatory\":" + std::to_string(sel.no_mandatory) +
-         ",\"counted\":" + std::to_string(starts.size()) + "}";
+         ",\"duplicates\":" + std::to_string(sel.duplicates) + ",\"eligible\":" + std::to_string(eligible) +
+         ",\"no_mandatory\":" + std::to_string(sel.no_mandatory) + ",\"counted\":" + std::to_string(starts.size()) + "}";
     j += ",\"arms\":[";
     for (std::size_t a = 0; a < o.arms.size(); ++a) {
       j += std::string(a == 0 ? "" : ",") + "{\"arm\":" + json_string(kArmKeys[o.arms[a]]) + ",\"name\":" +

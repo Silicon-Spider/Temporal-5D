@@ -1383,10 +1383,21 @@ mandatory count" and both without an estimate. Each has a tool; what they share 
 **summary** of a figure (median and 95th percentile, linear interpolation between the order
 statistics), and **which turn starts of the records are taken** (`select_turn_starts`): a
 turn start is eligible when its record plays a further action from it - so it is no game
-end, and no detector is asked - and its action index is `--min-action` or more and a multiple
-of `--every`; it is taken while its cell has room (`--max-per-cell`) and its record's share
-of the cell has (`--per-record`), so a cell's turn starts come from different games. The
-choice is a function of the records' order and those four numbers. The records come on the
+end, and no detector is asked - its action index is `--min-action` or more and a multiple of
+`--every`, and its position was not met before at such an index: a position is taken once,
+where it is first met in the records' order (its identity the search graph's for a
+transposition - the 5D Zobrist key, the states then compared whole); the later meetings - an
+opening the records share - are counted as duplicates and printed. A cell takes at most
+`--max-per-cell`, and at most `--per-record` of one record, **spread over the record's
+eligible turn starts there** (the middle one of each of as many equal parts: for one a
+record, the middle one), so a cell's turn starts are different positions from different
+games and from across each game's play. The choice is a function of the records' order and
+those four numbers. (Review finding H1, 2026-11-29: the human games are one variant, so every
+record's action 0 is one position, and the first selection filled "< 50 boards, 1 mandatory"
+with 25 copies of the start; with the copies removed but each record's first eligible turn
+start still taken, 24 of the 25 were at actions 4 and 8, and a `--min-action` default only
+moved the cell to that one index - measured at 8, 12, 16 and 20 - so the record's share is
+spread instead and `--min-action` stays 0. Build-log issue 418 (f).) The records come on the
 command line (directly, or `--record-list`): no code names a corpus. The readings each row
 needed are build-log issues 418 and 419 - the build's, for the user to confirm; each tool
 prints the definitions with its figures (a "definitions:" line, and the JSON's

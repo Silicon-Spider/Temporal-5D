@@ -10,11 +10,14 @@
 //  * of RECORDS - given directly and by --record-list files (one path a line,
 //    '#' lines skipped; relative paths from --record-root) - replayed in
 //    order under the standard rules: a turn start is eligible when its record
-//    plays a further action from it (no game end) and its action index is
-//    --min-action or more and a multiple of --every; it is taken while its
-//    cell wants one - at most --max-per-cell in a cell, --per-record of one
-//    record in a cell (tools/turn_cells.hpp: the choice is a function of the
-//    records' order and these four numbers);
+//    plays a further action from it (no game end), its action index is
+//    --min-action or more and a multiple of --every, and its position was not
+//    met before at such an index (an opening the records share is timed once;
+//    the duplicates are counted and printed); a cell takes at most
+//    --max-per-cell, and at most --per-record of one record, spread over the
+//    record's eligible turn starts in it - the middle one for one a record
+//    (tools/turn_cells.hpp: the choice is a function of the records' order and
+//    these four numbers);
 //  * of t5d-bench's SYNTHETIC classes (--synthetic; tools/synthetic.hpp:
 //    seeded random pseudo-legal play, for cost only - never chess anyone
 //    plays): 100, 160, 240, 400 and 600 boards with 6, 7, 8, 10 and 12 active
@@ -430,9 +433,11 @@ int run(const Options& o) {
   std::printf("build:   %s, %s, flags \"%s\"\n", compiler_text().c_str(), T5D_BUILD_TYPE, trim(T5D_CXX_FLAGS).c_str());
   std::printf("records: %zu read in the order given under the standard rules (%zu refused or not read to their end); "
               "%zu turn starts their records play on from; eligible - the action index %d or more and a multiple of "
-              "%d - %zu; taken %zu: at most %d in a cell, %d of one record in a cell\n",
+              "%d, a position not met before - %zu (%zu at those indices a position met before, left out: each "
+              "position timed once); taken %zu: at most %d in a cell, %d of one record in a cell, spread over the "
+              "record's eligible turn starts there (the middle one of each of as many equal parts)\n",
               sel.records, sel.stopped_early, sel.turn_starts, o.select.min_action, o.select.every, eligible,
-              from_records, o.select.max_per_cell, o.select.per_record);
+              sel.duplicates, from_records, o.select.max_per_cell, o.select.per_record);
   if (o.synthetic) {
     std::printf("synthetic: t5d-bench's classes, %d games a class, seed %llu - %zu turn starts (%zu games did not "
                 "reach their board count, %zu positions with no mandatory board left out). SYNTHETIC positions are "
@@ -547,6 +552,10 @@ int run(const Options& o) {
     j += "],\"median\":" + fixed(known.empty() ? -1.0 : load.median, 4) + ",\"max\":" +
          fixed(known.empty() ? -1.0 : load.max, 4) + ",\"overall\":" + fixed(load_overall, 4) + "}";
     j += ",\"seconds\":" + fixed(seconds, 3);
+    j += ",\"selection\":{\"records\":" + std::to_string(sel.records) + ",\"stopped_early\":" +
+         std::to_string(sel.stopped_early) + ",\"turn_starts\":" + std::to_string(sel.turn_starts) +
+         ",\"duplicates\":" + std::to_string(sel.duplicates) + ",\"eligible\":" + std::to_string(eligible) +
+         ",\"no_mandatory\":" + std::to_string(sel.no_mandatory) + ",\"taken\":" + std::to_string(from_records) + "}";
     j += ",\"groups\":[" + group_json("records", of_records);
     if (o.synthetic) j += "," + group_json("synthetic", of_synthetic);
     j += "]";

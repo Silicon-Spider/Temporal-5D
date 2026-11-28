@@ -2021,9 +2021,14 @@ figures):
 any machine and under any load - no quiet machine is needed. Data: t0database, converted by
 `py data/t0database/to_5dpgn.py build/t0db` (761 records), listed in the glob's order.
 Turn starts: those a record plays a further action from (so none is a game end), at action
-indices that are multiples of 4, at most 25 in a cell and one of a record in a cell - a
-function of the records' order and those numbers. The human games have no turn start at 200
-boards or more, so that range will be empty. Arms: the ply split; the tree form with §8.2's
+indices that are multiples of 4, each position once - where it is first met in the records'
+order; a later meeting (an opening the records share: they are all one variant, so every
+record's start is one position) is counted as a duplicate and printed - at most 25 in a cell
+and one of a record in a cell, the middle one of the record's eligible turn starts there - a
+function of the records' order and those numbers (review finding H1 of 2026-11-29, build-log
+issue 418 (f): the first selection filled "< 50 boards, 1 mandatory" with 25 copies of the
+start). The human games have no turn start at 200 boards or more, so that range will be
+empty. Arms: the ply split; the tree form with §8.2's
 four gates at their placeholder readings; with the present gate read as rewinds only; with
 no gate. Each a fresh search to 400 evaluations (playouts unbounded): the random evaluator
 (seed 1), synchronous, no evaluation cache, square features off, every other parameter the
@@ -2041,16 +2046,21 @@ build/engine/t5d-tree-count --by-range --record-list build/t0db.txt --every 4 --
 not depend on it (the tool's standard output is the same bytes on one thread and on three:
 `tree_count_exe_by_range_counts_what_it_lists`).
 
-**Expected run time: about 12 minutes on one thread, 2 to 3 minutes with `--threads 8`.**
-From a timed sample (2026-11-29, `dev-r`, a shared machine - the network lane's tests beside
-it; a time, not a figure of the row): the same command with `--max-per-cell 2 --threads 1`
-counted 23 turn starts by 4 arms in 55.9 s - 2.4 s a turn start, 0.6 s a search - after
-reading the 761 records in a third of a second (35 of them refused or not read to their
-end; 29,282 turn starts played on from, 7,617 eligible at every fourth action). The full
-command counts at most 300 turn starts (12 cells the human games can fill, 25 each; the
-sample found one cell, 100-199 boards with three mandatory boards, short of two at one a
-record). The wall time is printed on standard error. The sample's own counts are not
-recorded here: two turn starts a cell are not the row's figure.
+**The turn starts it counts** (the selection alone, run 2026-11-29 on `lane/engine`'s tree
+after review finding H1's fix: the command with `--evaluations 1 --arms tree-none`, a count
+of positions and not of the row): 761 records read (35 refused or not read to their end),
+29,282 turn starts played on from; at every fourth action 5,749 distinct positions eligible,
+1,868 duplicates left out (an opening an earlier record had); **191 counted** - 25 in each
+of "< 50 boards" and "50-99" with 1, 2 and 3 mandatory boards, 8 and 16 with 4 or more, and
+6, 6, 1 and 4 in "100-199" (the cells the human games can fill; none at 200+). In "< 50
+boards, 1 mandatory" - the cell holding most turns - they are at actions 8 to 28, median 16.
+
+**Expected run time: minutes.** A timed sample before the H1 fix (2026-11-29, `dev-r`, a
+shared machine - the network lane's tests beside it; a time, not a figure of the row): the
+same command with `--max-per-cell 2 --threads 1` counted 23 turn starts by 4 arms in 55.9 s
+- 2.4 s a turn start, 0.6 s a search. At that rate the 191 turn starts take about 8 minutes on
+one thread, 1 to 2 with `--threads 8`. The wall time is printed on standard error. A
+sample's own counts are not recorded here: two turn starts a cell are not the row's figure.
 
 ### D2's flat form: the turn generator's time to its first k turns and per widening step, by board-count range and mandatory count (command; not yet measured on a quiet machine)
 
@@ -2081,7 +2091,8 @@ flags and the CPU. The generator as the search runs it: successors, a node budge
 coordinates, uniform in [-3, 3] - what best-first generation costs depends on the scores,
 and a trained policy's are the pilot run's to time (`--flat-scores` gives the all-ties
 case). Positions: the human games' turn starts chosen as above (every 4th action a record
-plays on from, at most 20 in a cell, one of a record in a cell), and - reported apart, never
+plays on from, each position once, at most 20 in a cell, one of a record in a cell - the
+middle one of its eligible turn starts there), and - reported apart, never
 in one figure - t5d-bench's synthetic classes (100, 160, 240, 400 and 600 boards; random
 play, for cost only), two games a class.
 

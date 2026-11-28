@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <exception>
 #include <stdexcept>
+#include <unordered_map>
 
 #include "sixbpp.hpp"
 #include "t5d/pgn.hpp"
@@ -68,9 +70,23 @@ StartSelection select_turn_starts(const std::vector<RecordRef>& records, const S
   }
   StartSelection sel;
   std::array<int, kCells> filled{};
+  // The positions met so far at an eligible action index, by 5D Zobrist key:
+  // a key met again is a position met again only if the states are equal too
+  // (the search's graph keys its transpositions so: NodeKey::State). Held for
+  // the selection's life: a position holds every board played, so it recurs
+  // only in another record that shares the play up to it.
+  std::unordered_map<std::uint64_t, std::vector<GameState>> seen;
+  const auto met_before = [&seen](const GameState& s) {
+    std::vector<GameState>& same_key = seen[s.zobrist()];
+    for (const GameState& t : same_key) {
+      if (t == s) return true;
+    }
+    same_key.push_back(s);
+    return false;
+  };
   for (const RecordRef& ref : records) {
     ++sel.records;
-    std::array<int, kCells> mine{};
+    std::array<std::vector<TurnStart>, kCells> mine;  // the record's eligible turn starts, cell by cell
     try {
       PgnReplay replay(read_pgn(read_file(ref.path)));
       while (!replay.finished()) {
@@ -82,6 +98,10 @@ StartSelection select_turn_starts(const std::vector<RecordRef>& records, const S
             action % static_cast<std::size_t>(options.every) != 0) {
           continue;
         }
+        if (met_before(before)) {
+          ++sel.duplicates;  // an opening many records share: considered once, where first met
+          continue;
+        }
         const int boards = static_cast<int>(before.multiverse().board_count());
         const int cell = cell_of(boards, before.mandatory_count());
         if (cell < 0) {
@@ -90,15 +110,27 @@ StartSelection select_turn_starts(const std::vector<RecordRef>& records, const S
         }
         const auto c = static_cast<std::size_t>(cell);
         ++sel.eligible[c];
-        if (filled[c] >= options.max_per_cell || mine[c] >= options.per_record) continue;
-        ++filled[c];
-        ++mine[c];
-        sel.starts.push_back(TurnStart{ref.id, action, boards, before.mandatory_count(),
-                                       before.playable_timelines().size(), cell, before});
+        mine[c].push_back(TurnStart{ref.id, action, boards, before.mandatory_count(),
+                                    before.playable_timelines().size(), cell, before});
       }
     } catch (const std::exception&) {
       ++sel.stopped_early;  // what the record gave before it stopped is kept
     }
+    // The record's share of each cell, spread over its eligible turn starts
+    // there: of n, k taken - the middle one of each of k equal parts, so the
+    // middle one for k = 1 - never simply its first k (which put a whole cell
+    // at the records' first eligible index: review finding H1).
+    std::vector<TurnStart> taken;
+    for (std::size_t c = 0; c < mine.size(); ++c) {
+      const std::size_t n = mine[c].size();
+      const auto room = static_cast<std::size_t>(options.max_per_cell - filled[c]);
+      const std::size_t k = std::min({static_cast<std::size_t>(options.per_record), room, n});
+      for (std::size_t i = 0; i < k; ++i) taken.push_back(std::move(mine[c][(2 * i + 1) * n / (2 * k)]));
+      filled[c] += static_cast<int>(k);
+    }
+    std::stable_sort(taken.begin(), taken.end(),
+                     [](const TurnStart& a, const TurnStart& b) { return a.action < b.action; });
+    for (TurnStart& t : taken) sel.starts.push_back(std::move(t));
   }
   return sel;
 }
