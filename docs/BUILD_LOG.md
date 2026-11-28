@@ -836,8 +836,15 @@ pushed after every commit, taking main by merge, never rebase (re-check with `gi
   probe): every bound holds but the FP8 cache at FP32 resolution at 16 layers - attributed to rounding
   flips; decided by the main loop as (a) and (c): the 2-layer bound kept, the rounding asserted exactly
   at 16 layers (issue 278, for the user to review); row 16 left (optional) - **merged 2026-11-28**, with
-  the main loop's battery on the merged tree. The lane is idle; A5's cached-node bench run is the
-  quiet-machine block's (issue 266). **C26/C27 merged 2026-11-24** with their review fixes: the root
+  the main loop's battery on the merged tree. **Section 15.2's seven short rows, 2026-11-29** (the
+  re-audit's rows 1, 5, 11, 15, 16, 20 and 21, from main 25a6949): their tests extended under the
+  protocol - A5 on every engine variant and every board size, the padded batch in BF16 on the
+  adversarial geometries, row 11's FP8 legs on every geometry, both parent epochs for the fork, games
+  of other kinds for the targets, three constructed turns for the reply map - and row 1's shared FP32
+  comparisons made absolute at 2e-5 (issue 279); no bound loosened, no code under test changed
+  (MEASUREMENTS, "Section 15.2's rows 1, 5, 11, 15, 16, 20 and 21 under the protocol"). Seven commits,
+  pushed, for the main loop's review and merge. A5's cached-node bench run is the quiet-machine
+  block's (issue 266). **C26/C27 merged 2026-11-24** with their review fixes: the root
   refresh anchored at the root leaf's input (issue 259), the phase form behind its flag, refresh
   and supersession inside a turn in the search-tree fixture, the engine path refusing node
   refreshes, the K/V store dropping past root refreshes (issue 273 resolved), the start shortcut
@@ -13012,3 +13019,67 @@ entry changes in the same edit as its code, which the standing rule defers to up
     rounding on both paths, the self-read equal to the stored codes, every differing code straddled,
     FP32 noise to the first flip, the control). It fails M14 and a cache scale over every head, both
     re-made and reverted. Edit 419 (section 15.2's protocol). Still for the user to review.
+- **2026-11-29 - Section 15.2's seven short rows under the protocol** (`lane/net`, from main 25a6949;
+  the re-audit of 2026-11-28, rows 1, 5, 11, 15, 16, 20 and 21, each green but short of the row's
+  protocol; the stop rule - a gap within 10% of its bound, or over it - applied to every figure, and
+  met by none). The tests were written and run on 2026-11-28 to 2026-11-29 by one agent, which stopped
+  at an account limit while writing the records; a second assembled the records from its drafts and
+  outputs, checked every figure against the outputs, and committed - one commit per row, the shared
+  files staged by hunk, row 1's commit ahead of rows 21 and 11 (their tests import its constants from
+  `test_cache.py`). Every touched test file ran whole on its final text (`T5D_REQUIRE_ENGINE=1`, 12
+  threads, slow tests included); MEASUREMENTS, "Section 15.2's rows 1, 5, 11, 15, 16, 20 and 21 under
+  the protocol", has each figure and its conditions. No bound loosened; no code under test changed.
+  - **Row 20 (A5):** every variant the engine sets up, custom 6x6 and 7x7 boards from the rulebook's
+    V3 table, two model seeds, a fingerprint test of the positions; the constructions gain 4x4, 6x6
+    and 7x7 and run three seeds. Heads 1.67e-6, trunk 1.43e-6 against 1e-5 and 3e-5.
+  - **Row 1:** `test_cache._close` and `test_cached_variants._evals_close` assert the largest absolute
+    difference at 2e-5 - the heads were at 1e-4, and `torch.allclose`'s relative term loosened every
+    bound (issue 279, new; fixed). The largest gaps over every caller: trunk 3.34e-6, heads 2.38e-6
+    (`test_turn_refresh.py`), the step API 1.61e-6 and 1.35e-6. Row 1 at 16 layers on every geometry
+    is a slow test.
+  - **Row 21:** FP32 and BF16 padded batches on the adversarial geometries, seeds 0-2, 16-layer twins;
+    BF16 bounds new, 5.5x-6.1x above the largest gap, the size of the BF16 cache's own distance from
+    the live pass; `test_network.py`'s batch at 1e-5, absolute; `test_pool.py` a third seed.
+  - **Row 11:** the FP8-projection cache tests on every geometry and seeds 0-2 (2.1x or more; 1.5x at
+    model seed 5, outside the tests' seeds - flagged in MEASUREMENTS); the exact 16-layer rounding test
+    on eleven cases; MEASUREMENTS' "grad mode" remark corrected (the test runs without autograd: 64,502
+    codes, not 43,693).
+  - **Row 5:** both parent epochs on every seed (60 forks). The engine half of the row stays open
+    (issue 271).
+  - **Row 15:** twelve games for the re-derivation row (was four) - second seeds, a 4x4 board, a
+    turn-zero board, fairy pieces, a seeded start with travel; the completed-Q arm on ten.
+  - **Row 16:** three constructed travel turns (J4's jump between present boards, a rewinding branch,
+    its J6 twin).
+  - **Checked in assembling:** the drafts' figures against the run outputs. Corrected: the largest
+    `_close` head gap is `test_turn_refresh.py`'s 2.38e-6 (8.4x), not `test_cache.py`'s - in the drafts
+    and in `test_cache.py`'s docstring; the row 20 engine leg had 21 positions before, not 18; the BF16
+    padded bounds' smallest margin is 5.5x (5.45), not 5.4x - in `test_invariance.py`'s comment too;
+    "the first flip at layer 1 at every node but one" is not what the recorder holds (layer 2 at some
+    nodes of one case) - in `test_cache.py`'s comment; `test_network.py`'s batch has 3x3, 4x4, 5x5 and
+    8x8 boards, not every size between. Row 15's games table had no recorded output and was re-made (a
+    probe through the tests' own `generate`, the default target configuration): every cell as drafted.
+    Five files had changed after their whole run and were run again whole on their final text: the
+    same figures to the last digit. The modules the probes imported were bytecode-identical to the
+    committed helpers but for the bounds (`test_invariance.py`'s BF16 bounds were set from its probe).
+  - **The cost:** over the eleven files with tests added, the non-slow subset went from 515 tests to 560,
+    about 21 s more of its 670 s here; the slow cases from 3 to 87, 455 s here. CI's network job runs
+    them all in six shards estimated at 31-32 minutes of their 90 (issue 605): about 5 to 14 minutes
+    more across them at a runner's 0.6x-1.9x. `tests/conftest.py`'s `_FILE_SECONDS` not re-read -
+    re-read it from the first CI run after the merge.
+  - **Checks:** ruff "All checks passed!", "151 files already formatted"; `verify` exit 0 (pins, corpus,
+    known divergences, rulebook, boundary, provenance, engine baseline, golden observations: ok; its 17
+    `proof-channel-vacuous` notes of issue 576, as before). The whole-file runs: `test_cache.py` "124
+    passed", `test_invariance.py` "25 passed", `test_quant.py` "89 passed", `test_piece_centric.py` "222
+    passed", `tests/engine/test_network.py` "14 passed" (the re-runs of 2026-11-29); before them the
+    callers of the two helpers "294 passed" (five `tests/net` files), "96 passed" (the three
+    turn-refresh files), "173 passed" (`test_cached_variants.py`, `test_cached_tree_form.py`,
+    `test_piece_centric_engine.py`), "67 passed" (`tests/engine/test_phase_form.py`), and
+    `test_fork_protocol.py`, `test_targets.py`, `test_completed_q_arm.py`, `test_reply_map.py` and
+    `test_pool.py` whole; the non-slow session over the eleven files "560 passed, 87 deselected". No
+    engine source changed, so no engine build or gate run is owed.
+  - **For the main loop:** the review and the merge; CI's first run on the merged tree is the check of
+    the new bounds on Linux (issue 279's last point) and of the shard weights. **Seen, not acted on:**
+    row 21's BF16 bounds sit 5.5x-6.1x above the largest gap; the BF16 cache test's bounds, against gaps
+    of the same size, sit 2.6x-7.2x above, most of them under 4x (the entry "Section 15.2's network rows
+    on the finished v1"). No bound was loosened (the comparison had none), but the two rows' margins
+    differ by policy, not by arithmetic.

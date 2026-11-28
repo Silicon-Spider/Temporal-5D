@@ -3,7 +3,12 @@ constructed turns with travel; ambiguous mappings masked | The reply head's move
 
 The turns are this project's own, played through the engine from handwritten 5dpgn (never the
 oracle corpus): a branching jump (White and Black acting), two branches into one past board in
-one turn (Two Timelines), each mapped at the turn's start and at the decision point inside it.
+one turn (Two Timelines), each mapped at the turn's start and at the decision point inside it;
+and the travel cases only random play met until 2026-11-28
+(``tests/engine/test_protocol_every_variant.py``) - a move between two present boards (J4: no
+branch, both boards played), a rewinding branch (the present moves back and releases the other
+present board), and that jump's J6 twin (the same jump made after its target board was played: it
+branches, and the turn start's map is ambiguous at that board).
 """
 
 from __future__ import annotations
@@ -15,7 +20,7 @@ import pytest
 import torch
 
 from t5d.net import NetConfig, build_model, collate
-from t5d.net.state import PositionState
+from t5d.net.state import PIECE_IDS, PositionState
 from t5d.train.losses import distribution_ce
 from t5d.train.reply_map import ReplyMap, board_keys, map_reply
 from tests.engine.helpers import requires_engine
@@ -231,6 +236,136 @@ def test_the_turn_arm_drops_a_turn_with_one_masked_played_move():
     assert by_turn.target.sum() == 0.0, "the turn arm: a masked played move drops the turn"
     np.testing.assert_array_equal(by_turn.moves, by_move.moves)
     assert by_turn.masked == by_move.masked
+
+
+# --- the travel cases random play alone met: a jump between present boards, a rewinding branch, J6's twin ---
+
+#: White's knight on -0 jumps onto +0's board of the same turn (two ranks up, one timeline over).
+JUMP = "(-0T3)Nf3(+0T3)f5"
+F5 = 4 * 8 + 5  # the cell it lands on
+
+
+def _play_reply_on(game, boards: list[tuple[int, int]]) -> tuple[list[PositionState], list[int]]:
+    """The opponent's turn, played pseudo-legally with one move inside each of ``boards`` (keys), in
+    that order - the first listed move that starts and ends on the board. Returns its decision
+    states and the index played at each."""
+    points, played = [], []
+    for key in boards:
+        state, moves = _state(game), game.moves()
+        pick = next(i for i, m in enumerate(moves) if (m.from_timeline, m.from_half_turn) == (m.to_timeline, m.to_half_turn) == key)
+        points.append(state)
+        played.append(pick)
+        game.apply(moves[pick])
+    assert game.info().obligations_met, "one move inside each board meets the reply's obligations"
+    return points, played
+
+
+def test_a_move_between_two_present_boards_maps_each_new_board_to_its_own():
+    """J4: a jump from one present board onto another timeline's playable board makes no timeline
+    and is the move of both boards - one decision point, and the turn is over. The opponent's two
+    new boards each descend from their own timeline's board, so nothing is ambiguous and every
+    reply maps; and a reply that takes the knight where it landed maps onto a square that was empty
+    at the decision point - the map is of squares, never of what stands on them."""
+    from t5d.engine import Game
+    from t5d.engine.capi import T5D_MOVE_BRANCHING
+
+    with Game.from_pgn(TWO_TIMELINES) as g:
+        g.set_legality(False)
+        g.replay_all()
+        assert not _find(g, JUMP).has(T5D_MOVE_BRANCHING)
+        (decision,) = _play_turn(g, [JUMP])  # the one move meets both boards' obligations
+        start = _state(g)
+        new = {k for k in board_keys(start) if k not in board_keys(decision)}
+        assert new == {(-1, 7), (0, 7)}, "each present board's successor, and no new timeline"
+        points, played = _play_reply_on(g, [(-1, 7), (0, 7)])
+    m = map_reply(decision, points, played)
+    facts = _check(decision, points, played, m)
+    assert facts["ambiguous"] == 0 and facts["masked"] == 0 and facts["hits"] == len(played) == 2
+    assert max(facts["depths"]) == 1 and m.target.sum() == pytest.approx(1.0)
+    keys, tpb = board_keys(decision), decision.layout.tokens_per_board
+    x = points[0]
+    xtpb, landed = x.layout.tokens_per_board, board_keys(x)[(0, 7)]
+    assert int(x.piece[landed, F5]) == PIECE_IDS["N"] and int(decision.piece[keys[(0, 6)], F5]) == 0
+    takes = [row for row in x.moves.tolist() if row[1] == landed * xtpb + F5]
+    assert takes, "a reply takes the knight"
+    mapped = m.moves.tolist()
+    for src, _, promo in takes:
+        origin, _ = _walk(x, src // xtpb, keys)
+        assert [origin * tpb + src % xtpb, keys[(0, 6)] * tpb + F5, promo] in mapped
+
+
+def test_a_rewinding_branch_releases_the_other_board_and_the_reply_maps_through_the_branch():
+    """A jump from +0's present board back onto -0's first board branches a timeline whose one
+    board lies two turns before the present: the present moves back to it, -0's present board is no
+    longer owed a move, and the turn ends with that board unplayed. The opponent then owes a move
+    on the branch's board alone: it maps onto the history board the branch was made from; the
+    replies on +0's new board (optional now) map onto +0's old one; nothing is ambiguous; and the
+    released board, still ours to play, takes no reply."""
+    from t5d.engine import Game
+
+    with Game.from_pgn(TWO_TIMELINES) as g:
+        g.set_legality(False)
+        g.replay_all()
+        (decision,) = _play_turn(g, ["(+0T3)Nf3(-0T1)f3"])  # obligations met after the one move: the release
+        start = _state(g)
+        new = {k for k in board_keys(start) if k not in board_keys(decision)}
+        (branch,) = [k for k in new if k[0] not in (-1, 0)]
+        assert new == {(0, 7), branch} and branch[1] == 3, "the jump's source board's successor, and the branch's board at T1"
+        assert start.h_present == 3 < decision.h_present == 6, "the present moved back to the branch's board"
+        assert bool(start.is_head[board_keys(start)[(-1, 6)]]), "-0's present board was never played"
+        points, played = _play_reply_on(g, [branch])
+    m = map_reply(decision, points, played)
+    facts = _check(decision, points, played, m)
+    assert facts["ambiguous"] == 0 and facts["masked"] == 0 and facts["hits"] == len(played) == 1
+    assert max(facts["depths"]) == 1 and m.target.sum() == pytest.approx(1.0)
+    keys, tpb = board_keys(decision), decision.layout.tokens_per_board
+    reply = m.moves[int(np.argmax(m.target))]
+    assert int(reply[0]) // tpb == int(reply[1]) // tpb == keys[(-1, 2)], "the played reply, on the board the branch was made from"
+    touched = {int(t) // tpb for row in m.moves.tolist() for t in row[:2]}
+    assert {keys[(-1, 2)], keys[(0, 6)]} <= touched and keys[(-1, 6)] not in touched
+
+
+def test_a_jumps_j6_twin_branches_and_is_ambiguous_at_the_turns_start():
+    """J6: the same jump made after its target board was played lands on history and branches - a
+    new timeline whose board descends from the board jumped onto, as that board's own successor
+    does. Two new boards descend from one: at the turn's start every reply touching either is
+    masked, and the reply on the other timeline is the whole target; at the decision point between
+    the two moves the successor exists and maps to itself, the branch's board maps to the board it
+    was made from, and nothing is ambiguous. (Its twin - the jump made first, which does not branch
+    - is the test above.)"""
+    from t5d.engine import Game
+    from t5d.engine.capi import T5D_MOVE_BRANCHING
+
+    with Game.from_pgn(TWO_TIMELINES) as g:
+        g.set_legality(False)
+        g.replay_all()
+        first = _state(g)
+        assert not _find(g, JUMP).has(T5D_MOVE_BRANCHING), "onto +0's playable board: no branch (J4)"
+        g.apply(_find(g, "(+0T3)Pe2(+0T3)e3"))
+        second = _state(g)
+        twin = _find(g, JUMP)
+        assert twin.has(T5D_MOVE_BRANCHING), "+0's board is history now: the same jump branches (J6)"
+        g.apply(twin)
+        assert g.info().obligations_met
+        g.submit()
+        start = _state(g)
+        new = {k for k in board_keys(start) if k not in board_keys(first)}
+        (branch,) = [k for k in new if k[0] not in (-1, 0)]
+        assert new == {(-1, 7), (0, 7), branch} and branch[1] == 7, "both boards' successors, and the branch's board"
+        assert start.h_present == 7, "no rewind: the branch's board is at the present"
+        points, played = _play_reply_on(g, [(-1, 7), (0, 7), branch])
+    at_start = map_reply(first, points, played)
+    facts = _check(first, points, played, at_start)
+    assert at_start.ambiguous_boards == (board_keys(first)[(0, 6)],) and facts["masked"] > 0
+    assert facts["hits"] == 1 and at_start.target.sum() == pytest.approx(1.0), "the reply on -0's board alone survives"
+    assert map_reply(first, points, played, ambiguous="turn").target.sum() == 0.0
+    mid = map_reply(second, points, played)
+    facts = _check(second, points, played, mid)
+    assert mid.ambiguous_boards == () and facts["masked"] == 0 and facts["hits"] == len(played) == 3
+    assert mid.target.sum() == pytest.approx(1.0) and len(mid.moves) > len(at_start.moves)
+    keys, tpb = board_keys(second), second.layout.tokens_per_board
+    touched = {int(t) // tpb for row in mid.moves.tolist() for t in row[:2]}
+    assert {keys[(-1, 6)], keys[(0, 7)], keys[(0, 6)]} <= touched, "each new board's own ancestor"
 
 
 def test_the_mapped_space_feeds_the_reply_head():

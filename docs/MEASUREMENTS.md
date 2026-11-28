@@ -2788,3 +2788,47 @@ and evaluator, 2026-11-29):
 
 Every game ended at its turn cap. The row ran the first of each of the first four pairs before
 (Standard and Two Timelines, one seed an arm); those games already held travel and up to 8 timelines.
+
+**Row 16 - the reply map on constructed turns** (D4; `python/tests/train/test_reply_map.py`). Exact:
+the moves are compared exactly and the target to `assert_allclose`. Three constructed turns were
+added on the Two Timelines record, each checked by the file's independent `_check`: a jump between
+two present boards (no branch, both boards played; the two new boards map each to its own); a
+rewinding branch (the present moves back from T3 to T1 and the other present board is left unplayed);
+and that jump's J6 twin (made after its target board was played it branches: ambiguous at the turn's
+start, where one played reply of three survives, and clean at the decision point between the two
+moves). No figure.
+
+**Run times, and what the suite gained** (this machine, shared, 12 threads: a guide to what each file
+costs, not a measurement - the same files on a CI runner took 0.6x to 1.9x the development machine's
+on 2026-11-28). Each touched file run whole on its final text, slow tests included (junit's times), and
+the eleven files with tests added in one non-slow session (`-m "not slow"`):
+
+| File | Tests | Whole, s | Non-slow, s |
+|---|---|---|---|
+| `tests/net/test_cache.py` | 124 | 702 | 338 |
+| `tests/net/test_fork_protocol.py` | 20 | 220 | 88 |
+| `tests/net/test_quant.py` | 89 | 106 | 43 |
+| `tests/net/test_invariance.py` | 25 | 123 | 85 |
+| `tests/net/test_piece_centric.py` | 222 | 80 | 65 |
+| `tests/engine/test_piece_centric_engine.py` | 25 | 9.5 | 7.3 |
+| `tests/engine/test_network.py` | 14 | 8.6 | 5.6 |
+| `tests/engine/test_pool.py` | 19 | 3.8 | 2.8 |
+| `tests/engine/test_cached_variants.py` (no test added) | 105 | 488 | - |
+| `tests/engine/test_phase_form.py` (no test added) | 67 | 538 | - |
+| `tests/train/test_targets.py` | 68 | 34 | 24 |
+| `tests/train/test_completed_q_arm.py` | 33 | 15 | 13 |
+| `tests/train/test_reply_map.py` | 8 | 1.6 | 0.1 |
+
+Over the eleven files with tests added, the non-slow subset went from 515 tests at 25a6949 to 560 (+45:
+18 construction cases in `test_piece_centric.py`, 8 games in `test_targets.py`, 7 in
+`test_completed_q_arm.py`, 6 padded-batch cases in `test_invariance.py`, 3 constructed turns, 2 in
+`test_piece_centric_engine.py`, 1 in `test_pool.py`); the 560 ran in 670 s, of which the 45 took 21 s.
+Ten fork-protocol cases and two `test_quant.py` cases carry new names but do the work they did before,
+and the A5 engine test's first seed is the old test; the bodies that grew under their names - the
+constructions' three seeds, the A5 engine positions' 29 - are inside the 670 s and not measured apart.
+The slow cases went from 3 to 87 (+84: 40 in `test_quant.py`, 16 in `test_cache.py`, 16 in
+`test_targets.py`, 10 in `test_fork_protocol.py`, 2 in `test_invariance.py`), 455 s here. CI's network
+job runs every test, slow ones included, in six shards estimated at 31-32 minutes each against their 90
+(issue 605): at a runner's 0.6x to 1.9x the added slow cases come to about 5 to 14 minutes across the
+shards. `tests/conftest.py`'s `_FILE_SECONDS` was not re-read - it is now a lower bound for the files
+that grew - and is to be re-read from the first CI run after the merge.

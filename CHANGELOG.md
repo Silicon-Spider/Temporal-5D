@@ -10,6 +10,26 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Section 15.2's row 16: a jump between two present boards, a rewinding branch and a J6 twin as constructed turns (tests; build log)
+
+The row's words are "on constructed turns with travel"; three of the travel cases were met by random
+play only (the re-audit; the audit's optional item since 2026-11-02).
+`python/tests/train/test_reply_map.py` constructs them on its Two Timelines record, each checked by the
+file's independent `_check`: a jump from one present board onto the other timeline's playable board
+(J4: no branch, the one move meets both boards' obligations; the opponent's two new boards map each to
+its own, and a reply that takes the knight maps onto a square that was empty at the decision point); a
+rewinding branch (the present moves back from T3 to T1, the other present board is left unplayed, the
+reply maps onto the history board the branch was made from); and that jump's J6 twin (the same move
+text is non-branching at the turn's start and branching once its target board has been played: at the
+turn's start the map is ambiguous at that board and one played reply of three survives, at the decision
+point between the two moves nothing is ambiguous). No code under test changed.
+
+With it, the records of the seven rows: MEASUREMENTS' entry gains its run times and what the non-slow
+suite gained; `docs/BUILD_LOG.md` gains the session's log entry and `lane/net`'s line under "Now".
+
+Spec: section 15.2's row 16 (D4); rules J4 and J6 of `docs/rules/README.md`. No spec text describes the
+tests and none is proposed; the build log's bookkeeping is described by no part of the spec.
+
 ### 2026-11-29 - Section 15.2's row 15: a second game seed for every arm, and games that differ in kind (tests)
 
 The re-audit found the row (targets re-derived from stored records = the targets written at
