@@ -10,6 +10,27 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - `evalrate`'s per-game parts, its budget's clock and the evaluator's part timers held by tests (mutants P4, P11, P13, P14, P15)
+
+The review's mutation pass found five survivors in the input-assembly breakdown and the
+`--max-seconds` budget (`python/t5d/engine/evalrate.py`, `evaluator.py`); each is now killed by
+a test in `python/tests/engine/test_evalrate.py`:
+
+- **P4** - `test_each_games_parts_are_its_own`: two stub games through `evalrate.play` (its
+  `play_game` monkeypatched, a stub evaluator), each adding one second of forward and a quarter
+  of conversion - each game's parts are its own, never the running totals.
+- **P11, P15** - `test_the_budget_is_the_runs_and_is_checked_before_each_game`: stub games that
+  move `play`'s injectable clock 3 s each against a 5 s budget - the first ends by itself, the
+  second is cut at 6 s on the run's clock (a clock restarted at each game lets all three end by
+  themselves); a game that never asks and ends at 10 s starts no other; no budget, all three.
+- **P13, P14** - `test_each_part_is_timed_between_its_own_two_clock_reads`: the evaluator's
+  module clock replaced by one that ticks once per read, so each of the five parts is exactly
+  one tick a batch - a part spanning a neighbour's reads (the forward over the split, the
+  collation over the fit) reads two.
+
+Spec: none - tests of section 15.6's F1 rate command and section 15.3's input-assembly row's
+tool; no spec text describes them.
+
 ### 2026-11-29 - The fault sweep's coverage and the turn tools' cells and clock held by tests (mutants S2, S2b, S3, T8, T9, T12, T13, C1)
 
 The review's mutation pass found mutants of these that no test killed (C1 was caught only by a

@@ -10,11 +10,13 @@ the machine running the tests is shared, and a test is not a measurement.
 from __future__ import annotations
 
 import json
+import types
 from dataclasses import asdict, replace
 
 import pytest
 
 from t5d.engine import bench, evalrate
+from t5d.engine import evaluator as evaluator_module
 from t5d.engine.evalrate import (
     ASSEMBLY,
     PARTS,
@@ -26,7 +28,7 @@ from t5d.engine.evalrate import (
     range_of,
     totals,
 )
-from t5d.engine.evaluator import Leaf, UniformEvaluator, serve
+from t5d.engine.evaluator import Leaf, NetworkEvaluator, UniformEvaluator, serve
 from t5d.engine.game import Game
 from t5d.engine.netplay import GameResult, PlayConfig, network_config, play_game
 from t5d.net import build_model
@@ -150,6 +152,19 @@ def test_the_evaluator_times_its_parts_and_files_the_conversion_by_range():
         assert r["assembly_ms_per_position"] == pytest.approx(1e3 * r["assembly_seconds"] / r["positions"], rel=1e-2, abs=1e-3)
     # The ranges' parts are the evaluator's, split by where each call was filed.
     assert own == pytest.approx(sum(parts[p] for p in PARTS[1:]), abs=1e-3)
+
+
+def test_each_part_is_timed_between_its_own_two_clock_reads(monkeypatch):
+    """The evaluator's five parts each span their own two clock reads, never a neighbour's: with a
+    clock that ticks once per read, every part is one tick a batch (the mutation pass's P13 - the
+    forward's seconds spanning the split - and P14 - the collation's spanning the fit - were
+    invisible in real time: the split and the fit are tiny beside the call)."""
+    ticks = iter(range(100_000))
+    monkeypatch.setattr(evaluator_module, "time", types.SimpleNamespace(perf_counter=lambda: float(next(ticks))))
+    ev = NetworkEvaluator(build_model(network_config("small"), seed=1).eval(), max_batch=2)
+    ev([synthetic_state(0, 3), synthetic_state(1, 4), synthetic_state(2, 5)])  # two batches
+    assert ev.batches == 2
+    assert (ev.fit_seconds, ev.collate_seconds, ev.transfer_seconds, ev.forward_seconds, ev.split_seconds) == (2.0,) * 5
 
 
 def test_serve_reports_each_batchs_conversion():
@@ -378,6 +393,71 @@ def test_a_run_past_its_budget_reports_the_cut_game_and_starts_no_other(capsys):
     # No budget: recorded as none.
     assert evalrate.main([*base, "--games", "1", "--cap-turns", "1"]) == 0
     assert json.loads(capsys.readouterr().out.splitlines()[0])["conditions"]["max_seconds"] is None
+
+
+class _StubEvaluator:
+    """What ``evalrate.play`` reads of an evaluator: its counts and its parts (``PARTS``)."""
+
+    def __init__(self) -> None:
+        self.batches = 0
+        self.positions = 0
+        self.p = dict.fromkeys(PARTS, 0.0)
+
+    def parts(self) -> dict[str, float]:
+        return dict(self.p)
+
+
+def _stub_game(cfg, end: str) -> GameResult:
+    return GameResult(config=cfg, record="", actions=[], end=end, winner=None)
+
+
+def test_each_games_parts_are_its_own(monkeypatch):
+    """A game's parts are what the evaluator spent during it - the difference of its running
+    totals - never the totals themselves (the mutation pass's P4: every test that read parts played
+    one game, where the two agree)."""
+
+    def one_game(evaluator, cfg, net_cfg=None, should_stop=None):
+        evaluator.p["forward"] += 1.0
+        evaluator.p["convert"] += 0.25
+        evaluator.batches += 1
+        evaluator.positions += 4
+        return _stub_game(cfg, "turn_cap")
+
+    monkeypatch.setattr(evalrate, "play_game", one_game)
+    games = evalrate.play(_StubEvaluator(), None, variants=["Standard"], splits=["ply"], games=2)
+    assert [g.parts["forward"] for g in games] == [1.0, 1.0]
+    assert [g.parts["convert"] for g in games] == [0.25, 0.25]
+    assert [(g.forwards, g.positions) for g in games] == [(1, 4), (1, 4)]
+    assert totals(games)["forward_seconds"] == 2.0
+
+
+def test_the_budget_is_the_runs_and_is_checked_before_each_game(monkeypatch):
+    """``--max-seconds`` counts the run's time from its start - not each game's - and is asked
+    before each game as well as during one (the mutation pass's P15 and P11: the only budget test
+    spent its budget inside the first game, so neither the clock's start nor the check before a
+    game ever decided). A clock the stub games move: 3 s a game against 5 s."""
+    now = [0.0]
+
+    def game_of(seconds: float, asks: bool):
+        def one_game(evaluator, cfg, net_cfg=None, should_stop=None):
+            now[0] += seconds
+            stop = asks and should_stop is not None and should_stop()
+            return _stub_game(cfg, "cut" if stop else "turn_cap")
+
+        return one_game
+
+    run = dict(variants=["Standard"], splits=["ply"], games=3, max_seconds=5.0, clock=lambda: now[0])
+    # The first game ends by itself at 3 s; the second is cut at 6 s on the RUN's clock (P15: on a
+    # clock restarted at each game, all three end by themselves).
+    monkeypatch.setattr(evalrate, "play_game", game_of(3.0, asks=True))
+    assert [g.result.end for g in evalrate.play(_StubEvaluator(), None, **run)] == ["turn_cap", "cut"]
+    # A game that never asks and ends past the budget: no game starts after it (P11: three games).
+    now[0] = 0.0
+    monkeypatch.setattr(evalrate, "play_game", game_of(10.0, asks=False))
+    assert [g.result.end for g in evalrate.play(_StubEvaluator(), None, **run)] == ["turn_cap"]
+    # No budget: every game is played.
+    now[0] = 0.0
+    assert len(evalrate.play(_StubEvaluator(), None, **(run | {"max_seconds": 0.0}))) == 3
 
 
 @requires_engine
