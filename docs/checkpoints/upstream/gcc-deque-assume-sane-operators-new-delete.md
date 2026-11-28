@@ -1,7 +1,7 @@
 # With `-fassume-sane-operators-new-delete` (the default), a store to a `std::deque`'s end is moved past the `operator new` call that throws: the deque is left pointing into its freed map
 
 - **Project:** GCC, https://gcc.gnu.org/bugzilla/ (suggested component: `tree-optimization`; the library code involved is libstdc++'s, unchanged)
-- **Tested at:** g++ 16.2.0 (MSYS2 ucrt64 package, `Rev3, Built by MSYS2 project`), target `x86_64-w64-mingw32`, on Windows 11, at `-O2` and `-O3`; run 2026-11-28. Not tried on another target or another GCC release.
+- **Tested at:** g++ 16.2.0 (MSYS2 ucrt64 package, `Rev3, Built by MSYS2 project`), target `x86_64-w64-mingw32` (where `long` is 4 bytes), on Windows 11: at `-O2` and `-O3` on 2026-11-28, and at `-O1`, `-O2` and `-O3` (three runs each) and `-O2` with the flag on 2026-11-29. Not tried on another target or another GCC release.
 
 ## Summary
 
@@ -13,7 +13,7 @@
 
 When the allocation in step 2 throws, the deque must be as step 1 left it: consistent, with one element fewer than the caller wanted (the strong guarantee `push_back` gives at the end of a deque).
 
-Built at `-O2` with g++ 16.2.0 and its defaults, that is not what happens. The stores of step 1 into `_M_impl._M_finish` are not made before the call in step 2; they are merged with step 3's and made once, after the allocation returns. When the allocation throws, `_M_impl._M_finish` still points into the old map, which step 1 has already freed, while `_M_impl._M_start` points into the new one. `size()` then returns garbage, and the destructor walks freed memory.
+Built at `-O2` with g++ 16.2.0 and its defaults, that is not what happens: after the failed `emplace_back`, `size()` returns garbage and the destructor walks freed memory. Our reading of it - from the program's output, not from the generated assembly, which we have not read - is that the stores of step 1 into `_M_impl._M_finish` are not made before the call in step 2 (removed as dead, or sunk below the call, to be made with step 3's after the allocation returns), so that when the allocation throws `_M_impl._M_finish` still points into the old map, which step 1 has already freed, while `_M_impl._M_start` points into the new one. The garbage fits that reading: every value we saw is 128 d + 127 for a whole number d - what a deque of 128 elements to a chunk reports when its end iterator's node lies d chunk pointers away in another map.
 
 With `-fno-assume-sane-operators-new-delete` the same source gives the consistent deque. We read that as the optimiser treating the `operator new` call as unable to observe the object - true of the call itself - and then moving stores across it as if the call could not leave the function either. It can: by throwing. On that path the caller's frames, and every destructor run by the unwinding, read the object.
 
@@ -96,7 +96,7 @@ g++ -std=c++20 -O2 alloc.cpp main.cpp -o repro && ./repro
 g++ -std=c++20 -O2 -fno-assume-sane-operators-new-delete alloc.cpp main.cpp -o repro-off && ./repro-off
 ```
 
-**Expected** (both builds): `every deque is consistent after the failed emplace_back`. A `std::deque` of this `Node` starts with a map of 8 chunk pointers and 128 elements to a chunk, the first chunk in the middle of the map; allocations 0 to 3 are the next four chunks, allocation 4 the first new map (at the 640th element) and allocation 5 the chunk that follows it - the first allocation whose failure meets the fault. The deque then holds 639 elements.
+**Expected** (both builds): `every deque is consistent after the failed emplace_back`. On the target tested, where `long` is 4 bytes (`x86_64-w64-mingw32` is LLP64), a `std::deque` of this `Node` starts with a map of 8 chunk pointers and 128 elements to a chunk (libstdc++'s chunk is 512 bytes), the first chunk in the middle of the map; allocations 0 to 3 are the next four chunks, allocation 4 the first new map (at the 640th element) and allocation 5 the chunk that follows it - the first allocation whose failure meets the fault. The deque then holds 639 elements. Where `long` is 8 bytes (an LP64 target such as x86_64 Linux) a chunk holds 64 of this `Node`, the first new map comes at the 320th element and the deque then holds 319, so the numbers printed there will differ from those below (`std::int32_t value` in `Node` would make them the same; we kept the program as run).
 
 **Actual, at the defaults** (run three times on 2026-11-28; the value differs from run to run - it is a difference of pointers into two different maps):
 
@@ -106,7 +106,7 @@ allocation 5 throws: size() is 308735 after 639 emplace_backs
 allocation 5 throws: size() is 229631 after 639 emplace_backs
 ```
 
-(exit status 1 each time). The same at `-O3`; at `-O1` the deque is consistent.
+(exit status 1 each time). Run again on 2026-11-29, three times at each level: at `-O2` `190975`, `201471` and `18446744073709212671`; at `-O3` `191999`, `18446744073709505535` and `18446744073709224703` (allocation 5, after 639 `emplace_back`s, exit status 1 each time); at `-O1` `every deque is consistent after the failed emplace_back` all three times.
 
 **Actual, with `-fno-assume-sane-operators-new-delete`:**
 
@@ -121,7 +121,7 @@ every deque is consistent after the failed emplace_back
 
 ## Where we met it
 
-In a program whose tests inject an allocation failure at every allocation of an operation in turn, by a replacement `operator new` with a countdown, and then check the program's invariants. A `std::deque` of tree nodes (`tree.emplace_back()`) whose chunk allocation failed right after a map reallocation was left as above; the program then failed in the destructor of the object holding the deque, with a heap corruption (`0xC0000374`) or an access violation on freed blocks. The same tests pass in builds by g++ 13 and 14 on Linux, which do not have the option.
+In a program whose tests inject an allocation failure at every allocation of an operation in turn, by a replacement `operator new` with a countdown, and then check the program's invariants. A `std::deque` of tree nodes (`tree.emplace_back()`) whose chunk allocation failed right after a map reallocation was left as above; the program then failed in the destructor of the object holding the deque, with a heap corruption (`0xC0000374`) or an access violation on freed blocks; built with `-fno-assume-sane-operators-new-delete`, the same tests pass. g++ 13 and 14 - the compilers of our continuous integration, on Linux - do not accept the option; the tests that reach this deque under a fault have not yet been run there.
 
 ## Analysis
 

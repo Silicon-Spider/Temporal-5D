@@ -10,6 +10,25 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - The GCC draft states only what was run (review findings M2, L3)
+
+The draft report to GCC (`docs/checkpoints/upstream/gcc-deque-assume-sane-operators-new-delete.md`,
+issue 603) claimed that "the same tests pass in builds by g++ 13 and 14 on Linux", which no run
+shows: the test that reaches the deque under a fault is new on `lane/engine` and has not run in
+CI. It gave this target's numbers as general (`long` is 4 bytes on `x86_64-w64-mingw32`, so 128
+elements to a chunk; on LP64 Linux 64), stated the mechanism as fact though no assembly was read,
+and said "at `-O1` the deque is consistent" with no `-O1` run on record.
+
+- The draft: g++ 13 and 14 (CI, Linux) do not accept the option, and the tests that reach the
+  deque under a fault have not been run there; the target's `long` size named, with what an LP64
+  target prints instead; the mechanism given as our reading of the output, with the arithmetic
+  that supports it (every garbage `size()` is 128 d + 127); the reproducer run again on
+  2026-11-29 at `-O1`, `-O2` and `-O3`, three times each, and with the flag - consistent at
+  `-O1` and with the flag, garbage at `-O2` and `-O3` - and those runs recorded.
+- `docs/checkpoints/upstream/README.md`: the draft's entry and its checklist say the same.
+
+Spec: no part of the spec describes the toolchain or reports to it.
+
 ### 2026-11-29 - An allocation failure on the ladder's worker thread no longer ends the process (review findings M1, L2; mutants L8, L9)
 
 Issue 604's fix covered the synchronous ladder's room for a verdict but not the worker
