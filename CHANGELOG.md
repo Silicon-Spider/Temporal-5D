@@ -10,6 +10,23 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Section 15.2's row 5: the refresh fork on 3x3, 4x4, 6x6 and 7x7 boards; the module's record of what waits on the engine corrected (tests; the review's M-3)
+
+The review found row 5's board-size shortfall recorded as blocked by the engine when it is test-only
+work: the search-tree fixture's synthetic positions take any board size, and only the engine-variant
+part of the row waits on node refreshes in the engine (issue 271).
+`python/tests/net/test_fork_protocol.py` gains roots on 3x3, 4x4, 6x6 and 7x7 boards (`BOARD_SIZES`,
+drawn as `test_cache.py`'s geometries are) - with the 8x8 and 5x5 of its five geometries, every square
+size the rulebook's variants use - at the file's seeds (0-2), under both C20 readings and both parent
+epochs: 36 cases (was 20), 108 forks (was 60). Per commit the four sizes run under the default reading
+(16 s here); the other reading and the other parent are `slow` (the new cases 69 s in all). Every fork's
+siblings stay bitwise unchanged and every forked node within `_close` (trunk 1.47e-6, heads 1.43e-6 over
+the file - 14x under 2e-5). The module docstring now says the board sizes never waited on the engine
+and only the engine-variant part does. No bound loosened; no code under test changed.
+
+Spec: section 15.2's row 5 (C3a) and its protocol ("adversarial constructions", "non-standard board
+sizes"); B15 (board geometry). No spec text describes the tests and none is proposed.
+
 ### 2026-11-29 - Section 15.2's row 21: the BF16 arm checks the precision it ran at; the test's own mutant check names its assertion (tests; the review's M-2, L-4)
 
 The review found that row 21's BF16 bounds pass a padded batch computed at another precision: its

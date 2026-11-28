@@ -2747,7 +2747,7 @@ them (`test_cache.MET`):
 |---|---|---|---|
 | `tests/net/test_cache.py` (rows 1, 4, 5 on the fixture; 16 layers among them) | 3.34e-6 | 2.03e-6 | 6.0x / 9.9x |
 | `tests/net/test_cache_a5.py` (the same rows under A5) | 1.91e-6 | 1.67e-6 | 10x / 12x |
-| `tests/net/test_fork_protocol.py` (row 5 under the protocol) | 1.47e-6 | 1.31e-6 | 14x / 15x |
+| `tests/net/test_fork_protocol.py` (row 5 under the protocol; heads 1.31e-6 before its board sizes, below) | 1.47e-6 | 1.43e-6 | 14x / 14x |
 | `tests/net/test_layout.py` (A8 through the cache) | 1.43e-6 | 1.58e-6 | 14x / 13x |
 | `tests/net/test_phase_form.py` (row 6 on the fixture) | 1.43e-6 | 1.43e-6 | 14x / 14x |
 | `tests/net/test_turn_refresh.py` (row 7 on the fixture) | 1.91e-6 | **2.38e-6** | 10x / **8.4x** |
@@ -2791,7 +2791,14 @@ ran before and the root-refreshed parent on seed 1 alone. Siblings and the paren
 compared bit for bit; the forked subtree against its two-level reference through `_close` - the
 file's line in row 1's table above (trunk 1.47e-6, heads 1.31e-6, under 2e-5). No refresh fork exists
 on an engine variant: the engine path refuses node refreshes (issue 271), so that part of the row's
-protocol stays open.
+protocol stays open - that part alone. **Board sizes (the review's fix round, 2026-11-29, M-3):** the
+fixture's synthetic positions take any size, and the row's five geometries had 8x8 and 5x5 boards only;
+it now also runs roots on 3x3 (10 boards, 3 timelines), 4x4 (12, 4), 6x6 (12, 4) and 7x7 (14, 4)
+boards (`BOARD_SIZES`), the same assertions, three seeds, both readings, both parents - 108 forks, where
+60 ran. The file run whole (36 tests, 229 s here, the new 16 cases 69 s; per commit the four sizes under
+the default reading, 16 s, the rest `slow`): every fork's siblings bitwise unchanged and every forked
+node within `_close` - trunk 1.47e-6, heads 1.43e-6 over the file (14x and 14x under 2e-5; the heads'
+largest was 1.31e-6 on the five geometries).
 
 **The step API's helper** (`python/tests/engine/test_cached_variants.py`'s `_evals_close`: an
 evaluation's move, WDL and categorical logits and its submit logit, error and moves-left against a
