@@ -10,6 +10,38 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - The fault sweep's coverage and the turn tools' cells and clock held by tests (mutants S2, S2b, S3, T8, T9, T12, T13, C1)
+
+The review's mutation pass found mutants of these that no test killed (C1 was caught only by a
+crash). Each now fails a named check:
+
+- **S2, S2b, S3** (`engine/tests/test_mcts_faults.cpp`, the ladder fault sweep): its floor
+  counted faults, so a sweep that stopped at half the gather (S2) or 1,000 allocations short
+  (S2b), or failed the same 32 allocations over and over (S3), passed. Over a sweep of every
+  allocation it now holds that each allocation of the gather was failed exactly once and every
+  fault came out of the call, and that the faults inside the job equal the job's allocations as
+  the fault-free run counts them through the ladder's job hook (4,674 and 4,675) - no margin.
+  It also requires the search's ladder before reading it (the pass's S1 crashed there).
+- **T8** (`tree_count_exe_by_range_counts_what_it_lists`): a Standard - Two Timelines game is
+  added, so turn starts fall in "< 50 boards" with one and with two mandatory boards; the
+  cells' figures are recomputed class by class from the listed positions, and the classes with
+  none hold none (a cell taking its range's every class went unseen).
+- **T9** (`turngen_time_exe_figures_are_the_arithmetic_of_its_positions`): the same game timed
+  with every turn start taken - its action 3 has one mandatory board of three playable - and
+  each listed position's mandatory and playable counts checked against the selection's, the
+  cells counted by the mandatory class.
+- **T12, T13** (`turngen_time_times_a_generator_as_it_runs`): a scorer that spins a millisecond
+  on each of the calls the generator's construction makes holds the time to turn 1 to at least
+  those milliseconds (the clock starts before the construction); with k0 one short of every
+  legal turn there is exactly one widening step, and with k0 at every legal turn none.
+- **C1** (`engine/CMakeLists.txt`, the timing tool's test): CMake passes the compiler check's
+  own result for issue 603's option to the tests
+  (`T5D_COMPILER_HAS_NO_ASSUME_SANE_OPERATORS_NEW_DELETE`), and the test requires the flag in
+  the "build:" line the tool prints wherever the check found it (and its absence elsewhere).
+
+Spec: none - tests of the tools behind section 15.3's turn rows and of issue 604's fix; no
+spec text describes them.
+
 ### 2026-11-29 - A game's end verdict before the cut; turn-generation scores seeded by the position; a refusal counted (review findings L1, L4, L5)
 
 - **L1** (`python/t5d/engine/netplay.py`): the caller's cut between actions (`should_stop`,

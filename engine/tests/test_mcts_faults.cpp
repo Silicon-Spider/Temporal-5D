@@ -1663,6 +1663,10 @@ constexpr std::uint64_t kFaultedJobNodes = 400;
 //  * the search keeps every invariant, at once and after searching on, and
 //    the ladder's counts add up (asked = answered + cancelled + discarded +
 //    contradictions + out of memory once nothing waits);
+//  * over a sweep of every allocation: each allocation of the gather failed
+//    exactly once, every fault out of the call, and the faults inside the job
+//    exactly the job's allocations as the fault-free run counted them (the
+//    ladder's job hook), so that no allocation of the job goes unfailed;
 //  * the prover the fault left behind states no false fact: the settling
 //    scans share the game's prover, which is asked again at the principal
 //    line's changes, and no verdict of the search that faulted says proven
@@ -1689,12 +1693,28 @@ void sweep_ladder_job_faults(long long most) {
     p.sync_job_nodes = kFaultedJobNodes;
     p.settling_debounce = 1;  // the game's prover asked again soon after the fault
     // Fault-free: the gather's allocations, the job's answer inside it, the
-    // size of its prover's tree - and the twin's verdicts after searching on.
+    // size of its prover's tree, the allocations the job makes (the ladder's
+    // test-only job hook reads this thread's countdown as the job begins and
+    // once its verdict is filed) - and the twin's verdicts after searching on.
     long long total = 0;
+    long long job = 0;
     std::vector<LadderVerdict> twin;
     {
       Search s(root, p);
+      REQUIRE(s.shared_ladder() != nullptr);
+      long long began = 0;
+      int jobs = 0;
+      s.shared_ladder()->set_job_hook_for_tests([&](bool begins) {
+        if (begins) {
+          began = t5d_test::alloc::fail_countdown;
+          ++jobs;
+        } else {
+          job += began - t5d_test::alloc::fail_countdown;
+        }
+      });
       total = allocations_of([&] { (void)s.gather(1); });
+      s.shared_ladder()->set_job_hook_for_tests(nullptr);
+      REQUIRE_EQ(jobs, 1);
       REQUIRE_EQ(s.verdicts().size(), std::size_t{1});  // the root's question, answered inside the gather
       REQUIRE(s.verdicts().front().job == (arm.hunt ? LadderJob::Hunt : LadderJob::RootSettling));
       REQUIRE(s.verdicts().front().stats.tree_nodes >= 64);  // the deque's map was reallocated
@@ -1709,11 +1729,15 @@ void sweep_ladder_job_faults(long long most) {
     std::size_t asked_again = 0;
     std::size_t flips = 0;
     std::string printed;
+    // Which allocations of the gather were failed, and how often each.
+    std::vector<int> failed_at(static_cast<std::size_t>(total), 0);
     const long long stride = most <= 0 || total <= most ? 1 : 1 + total / most;
     {
       CapturedStderr capture(capture_file);
       for (long long k = 0; k < total; k += k < 64 || k + 64 >= total ? 1 : stride) {
         Search s(root, p);
+        REQUIRE(s.shared_ladder() != nullptr);
+        ++failed_at[static_cast<std::size_t>(k)];
         const bool threw = faulted(k, [&] { (void)s.gather(1); });
         if (!threw) s.abandon();
         faults += threw ? 1u : 0u;
@@ -1744,14 +1768,27 @@ void sweep_ladder_job_faults(long long most) {
       }
       printed = capture.end();
     }
-    std::printf("  %s: %lld allocations in the gather (every %lld%s failed), %zu faults, %zu of them inside the job "
-                "(each counted out of memory, none a contradiction), %zu searches asked the ladder again after one, "
-                "%zu facts flipped\n",
-                arm.name, total, stride, stride == 1 ? "" : " between the first and the last 64", faults, in_jobs,
+    std::printf("  %s: %lld allocations in the gather (every %lld%s failed), %lld of them the job's; %zu faults, %zu "
+                "of them inside the job (each counted out of memory, none a contradiction), %zu searches asked the "
+                "ladder again after one, %zu facts flipped\n",
+                arm.name, total, stride, stride == 1 ? "" : " between the first and the last 64", job, faults, in_jobs,
                 asked_again, flips);
     CHECK(printed.find("a contradiction in the rules code") == std::string::npos);  // nothing reported
     CHECK(in_jobs > (stride == 1 ? 100u : 20u));  // not vacuous: the faults fell in the prover
     CHECK(faults >= in_jobs);
+    if (stride == 1) {
+      // Every allocation of the gather failed, each exactly once, and each
+      // fault came out of the call (the mutation pass's S2 and S2b: a sweep
+      // stopping early passed every check) ...
+      CHECK(std::all_of(failed_at.begin(), failed_at.end(), [](int n) { return n == 1; }));
+      CHECK_EQ(faults, static_cast<std::size_t>(total));
+      // ... and the faults inside the job are exactly the job's allocations,
+      // as the fault-free run counted them - no margin: the run is
+      // deterministic, and a fault at the job's n-th allocation fails that
+      // allocation (S3: the same 32 allocations failed over and over passed
+      // the floor above, which counts faults, not distinct allocations).
+      CHECK_EQ(in_jobs, static_cast<std::size_t>(job));
+    }
     CHECK_EQ(flips, std::size_t{0});
     if (arm.settling) {
       CHECK(asked_again > 0);  // the game's prover, asked again after its failure

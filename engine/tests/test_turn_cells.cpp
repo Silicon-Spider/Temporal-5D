@@ -9,6 +9,7 @@
 // shared, and a test is not a measurement.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -51,6 +52,14 @@ namespace {
 const char* const kRecordA = "1. e3 / e6\n2. Nf3 / Nf6\n3. Nc3 / Nc6\n";
 const char* const kRecordB = "1. d3 / d6\n2. Nd2 / Nd7\n";
 const char* const kRecordC = "1. e3 / e6\n2. Ke3 / Nf6\n";
+// A Standard - Two Timelines game of four actions (the engine's own
+// testdata/turn-width/two-timelines.5dpgn): its turn starts 0 to 2 have two
+// mandatory boards; its 3 - after White's branch to (+1T1) - one mandatory
+// board of three playable.
+const char* const kTwoTimelines =
+    "[Board \"Standard - Two Timelines\"]\n[Mode \"5D\"]\n\n"
+    "1. (-0T1)e3 (+0T1)e3 / (+0T1)Nb8>(-0T1)b6\n"
+    "2. (+0T2)Ng1>>(+0T1)g3 (-0T2)d3 / (+1T1)e6 (-0T2)d6\n";
 
 void write(const std::string& path, const std::string& bytes) {
   std::FILE* f = std::fopen(path.c_str(), "wb");
@@ -508,6 +517,51 @@ TEST(turngen_time_times_a_generator_as_it_runs) {
   if (run.first[1] >= 0) {
     CHECK(steps <= run.first[1]);
   }
+  // The widening steps are the next()s after the first k0 turns, never turn
+  // k0 itself (the mutation pass's T13: with k0 = 2, widen = 3 and 20 turns
+  // the count was 3 either way): with k0 one short of every legal turn, one
+  // step - the last turn - and with k0 at every legal turn, none.
+  tt::Options edge = o;
+  edge.k0 = legal - 1;
+  edge.widen = 8;
+  CHECK_EQ(tt::time_generator(s, scorer, edge).steps.size(), std::size_t{1});
+  edge.k0 = legal;
+  CHECK(tt::time_generator(s, scorer, edge).steps.empty());
+  // The clock starts before the generator's construction (issue 419 (b); the
+  // mutation pass's T12: started after it, no test saw the difference). A
+  // scorer that spins a millisecond on each of the calls the construction
+  // makes - counted on a probe first - and on none after: the time to turn 1
+  // is at least those milliseconds. A lower bound, so a loaded machine cannot
+  // fail it; with the clock started after the construction it reads the
+  // next()s alone, which call no spinning score.
+  struct Spinning final : t5d::TurnScorer {
+    explicit Spinning(int spins) : left(spins) {}
+    mutable int calls = 0;
+    mutable int left;
+    void spin() const {
+      ++calls;
+      if (left <= 0) return;
+      --left;
+      const auto t = std::chrono::steady_clock::now();
+      while (std::chrono::steady_clock::now() - t < std::chrono::milliseconds(1)) {
+      }
+    }
+    double leave(int) const override {
+      spin();
+      return 0;
+    }
+    double move(const t5d::Move&, int) const override {
+      spin();
+      return 0;
+    }
+  };
+  Spinning probe(0);
+  { const t5d::TurnGenerator made(s, probe, o.unit, t5d::SearchBudget::nodes(o.generator_nodes)); }
+  REQUIRE(probe.calls > 0);
+  Spinning slow(probe.calls);
+  const tt::Sample spun = tt::time_generator(s, slow, o);
+  REQUIRE(spun.first[0] >= 0);
+  CHECK(spun.first[0] >= static_cast<double>(probe.calls) * 1e-3);
   tt::Options starved = o;
   starved.generator_nodes = 1;
   const tt::Sample none = tt::time_generator(s, scorer, starved);
@@ -581,26 +635,34 @@ TEST(turngen_time_seeds_a_position_by_itself_and_counts_a_refusal) {
 }
 
 TEST(tree_count_exe_by_range_counts_what_it_lists) {
-  // t5d-tree-count --by-range on records A and B: two turn starts of each,
-  // spread over the record's eligible ones (A's actions 1 and 4 of 0-5, B's 1
-  // and 3 of 1-3 - B's 0 is the start, A's; < 50 boards, one mandatory
-  // board), the ply split and the
-  // tree form with no gate, 12 evaluations a search. The JSON's cell figures
-  // are the arithmetic of the counts it lists; with no gate no mid-turn node
-  // is evaluated, so every complete turn costs exactly one evaluation; and
-  // the standard output is the same bytes on one thread and on three.
+  // t5d-tree-count --by-range on records A and B and a Standard - Two
+  // Timelines game: two turn starts of each record in a cell, spread over the
+  // record's eligible ones - A's actions 1 and 4 of 0-5 and B's 1 and 3 of 1-3
+  // (B's 0 is the start, A's) fill "< 50 boards, 1 mandatory"; the Two
+  // Timelines game's turn starts 0 to 2 have two mandatory boards, so its 0
+  // and 2 go to "< 50 boards, 2" (its 3, one mandatory board, finds "1" full)
+  // - under the ply split and the tree form with no gate, 12 evaluations a
+  // search. The JSON's cell figures are the arithmetic of the counts it lists,
+  // class by class (the mutation pass's T8: with single-board records only, a
+  // cell that took its range's every class went unseen); with no gate no
+  // mid-turn node is evaluated, so every complete turn costs exactly one
+  // evaluation; and the standard output is the same bytes on one thread and
+  // on three.
   namespace fs = std::filesystem;
   const std::vector<t5d::tools::RecordRef> refs = written_records("tree-count-by-range");
   const fs::path dir = fs::path(T5D_TEST_SCRATCH) / "tree-count-by-range";
+  const std::string two = (dir / "two-timelines.5dpgn").string();
+  write(two, kTwoTimelines);
   const fs::path json_path = dir / "by-range.json";
   const std::vector<std::string> args{"--by-range", "--every",       "1",   "--max-per-cell", "4",
                                       "--per-record", "2",           "--evaluations", "12", "--arms",
-                                      "ply,tree-none", "--json",     json_path.string(), refs[0].path, refs[1].path};
+                                      "ply,tree-none", "--json",     json_path.string(), refs[0].path, refs[1].path,
+                                      two};
   REQUIRE_EQ(run_tool(T5D_TREE_COUNT_EXE, args, dir / "stdout-1.txt", dir / "stderr-1.txt"), 0);
   const std::string out = read_all(dir / "stdout-1.txt");
   const std::string json = read_all(json_path);
   CHECK(contains(out, "t5d-tree-count --by-range"));
-  CHECK(contains(out, "counted 4: at most 4 in a cell, 2 of one record in a cell"));
+  CHECK(contains(out, "counted 6: at most 4 in a cell, 2 of one record in a cell"));
   // A position taken once (review finding H1): B's start is A's, counted and printed.
   CHECK(contains(out, "\n             1 turn starts at those action indices were a position an earlier record had"));
   CHECK(contains(json, "\"duplicates\":1,"));
@@ -608,58 +670,91 @@ TEST(tree_count_exe_by_range_counts_what_it_lists) {
   CHECK(contains(out, "a COMPLETE TURN is an evaluated turn start below the root"));
   CHECK(contains(out, "the root's own evaluation is left out on both sides"));
   CHECK(contains(json, "\"definition_complete_turn\":\"an evaluated turn start below the root\""));
-  CHECK(contains(json, "\"counted\":4"));
+  CHECK(contains(json, "\"counted\":6"));
 
-  // The positions' counts, arm by arm (each position lists the arms in order).
+  // The positions' counts, position by position and arm by arm (each position
+  // gives its mandatory boards, then lists the arms in order), by class: 0
+  // for one mandatory board, 1 for two (no other occurs here).
   const std::size_t positions = json.find("\"positions\":[");
   REQUIRE(positions != std::string::npos);
-  std::vector<double> per_turn[2];
-  std::vector<double> inherited[2];
+  std::vector<double> per_turn[2][2];
+  std::vector<double> inherited[2][2];
+  std::size_t of_class[2] = {0, 0};
   std::size_t listed = 0;
-  for (std::size_t at = json.find("\"arm\":", positions); at != std::string::npos; at = json.find("\"arm\":", at + 1)) {
-    const std::size_t end = json.find('}', at);
-    const std::size_t arm = contains(json.substr(at, end - at), "tree-none") ? 1 : 0;
-    cells::TreeCounts c;
-    c.evaluations = static_cast<std::uint64_t>(number_after(json, "\"evaluations\":", at, end));
-    c.turn_starts_evaluated = static_cast<std::uint64_t>(number_after(json, "\"turn_starts_evaluated\":", at, end));
-    c.mid_turn_evaluated = static_cast<std::uint64_t>(number_after(json, "\"mid_turn_evaluated\":", at, end));
-    c.inherited = static_cast<std::uint64_t>(number_after(json, "\"inherited\":", at, end));
-    CHECK(c.evaluations >= 1 && c.evaluations <= 12);
-    CHECK_EQ(c.turn_starts_evaluated + c.mid_turn_evaluated, c.evaluations);  // every evaluation is one or the other
-    if (arm == 1) CHECK_EQ(c.mid_turn_evaluated, std::uint64_t{0});           // no gate: turn starts only
-    if (arm == 0) CHECK_EQ(c.inherited, std::uint64_t{0});                    // the ply split inherits nothing
-    if (cells::has_complete_turn(c)) per_turn[arm].push_back(cells::evaluations_per_complete_turn(c));
-    inherited[arm].push_back(cells::inherited_per_evaluation(c));
-    ++listed;
+  for (std::size_t p = json.find("{\"record\":", positions); p != std::string::npos;
+       p = json.find("{\"record\":", p + 1)) {
+    const std::size_t p_end = json.find("]}", p);
+    REQUIRE(p_end != std::string::npos);
+    const double mandatory = number_after(json, "\"mandatory\":", p, p_end);
+    REQUIRE(mandatory == 1.0 || mandatory == 2.0);
+    const std::size_t cls = mandatory == 1.0 ? 0 : 1;
+    ++of_class[cls];
+    for (std::size_t at = json.find("\"arm\":", p); at != std::string::npos && at < p_end;
+         at = json.find("\"arm\":", at + 1)) {
+      const std::size_t end = json.find('}', at);
+      const std::size_t arm = contains(json.substr(at, end - at), "tree-none") ? 1 : 0;
+      cells::TreeCounts c;
+      c.evaluations = static_cast<std::uint64_t>(number_after(json, "\"evaluations\":", at, end));
+      c.turn_starts_evaluated = static_cast<std::uint64_t>(number_after(json, "\"turn_starts_evaluated\":", at, end));
+      c.mid_turn_evaluated = static_cast<std::uint64_t>(number_after(json, "\"mid_turn_evaluated\":", at, end));
+      c.inherited = static_cast<std::uint64_t>(number_after(json, "\"inherited\":", at, end));
+      CHECK(c.evaluations >= 1 && c.evaluations <= 12);
+      CHECK_EQ(c.turn_starts_evaluated + c.mid_turn_evaluated, c.evaluations);  // every evaluation is one or the other
+      if (arm == 1) CHECK_EQ(c.mid_turn_evaluated, std::uint64_t{0});           // no gate: turn starts only
+      if (arm == 0) CHECK_EQ(c.inherited, std::uint64_t{0});                    // the ply split inherits nothing
+      if (cells::has_complete_turn(c)) per_turn[arm][cls].push_back(cells::evaluations_per_complete_turn(c));
+      inherited[arm][cls].push_back(cells::inherited_per_evaluation(c));
+      ++listed;
+    }
   }
-  CHECK_EQ(listed, std::size_t{8});  // 4 turn starts x 2 arms
+  CHECK_EQ(listed, std::size_t{12});  // 6 turn starts x 2 arms
+  CHECK_EQ(of_class[0], std::size_t{4});
+  CHECK_EQ(of_class[1], std::size_t{2});
 
-  // The cells' figures: "< 50 boards", one mandatory board - and the range's
-  // "all", the same four turn starts.
+  // The cells' figures, recomputed from the positions: "< 50 boards" with one
+  // and with two mandatory boards, each its own class's turn starts only; the
+  // range's "all", every one of them; three and four or more, none.
   const char* const arm_keys[2] = {"\"arm\":\"ply\"", "\"arm\":\"tree-none\""};
   for (std::size_t arm = 0; arm < 2; ++arm) {
     const std::size_t from = json.find(arm_keys[arm]);
     REQUIRE(from != std::string::npos && from < positions);
-    const cells::Summary want_turn = cells::summarise(per_turn[arm]);
-    const cells::Summary want_inherited = cells::summarise(inherited[arm]);
-    for (const char* mandatory : {"\"mandatory\":\"all\"", "\"mandatory\":\"1\""}) {
-      const std::size_t cell = json.find(mandatory, from);
+    struct Want {
+      const char* key;
+      std::vector<double> per_turn;
+      std::vector<double> inherited;
+      std::size_t turn_starts;
+    };
+    std::vector<Want> wants;
+    wants.push_back({"\"mandatory\":\"1\"", per_turn[arm][0], inherited[arm][0], of_class[0]});
+    wants.push_back({"\"mandatory\":\"2\"", per_turn[arm][1], inherited[arm][1], of_class[1]});
+    Want all{"\"mandatory\":\"all\"", per_turn[arm][0], inherited[arm][0], of_class[0] + of_class[1]};
+    all.per_turn.insert(all.per_turn.end(), per_turn[arm][1].begin(), per_turn[arm][1].end());
+    all.inherited.insert(all.inherited.end(), inherited[arm][1].begin(), inherited[arm][1].end());
+    wants.push_back(all);
+    wants.push_back({"\"mandatory\":\"3\"", {}, {}, 0});
+    wants.push_back({"\"mandatory\":\"4+\"", {}, {}, 0});
+    for (const Want& w : wants) {
+      const std::size_t cell = json.find(w.key, from);
       REQUIRE(cell != std::string::npos && cell < positions);
       const std::size_t turn = json.find("\"evaluations_per_complete_turn\":", cell);
       const std::size_t turn_end = json.find('}', turn);
       const std::size_t inh = json.find("\"inherited_per_evaluation\":", cell);
       const std::size_t inh_end = json.find('}', inh);
-      CHECK_EQ(number_after(json, "\"turn_starts\":", cell, turn), 4.0);
+      const cells::Summary want_turn = cells::summarise(w.per_turn);
+      const cells::Summary want_inherited = cells::summarise(w.inherited);
+      CHECK_EQ(number_after(json, "\"turn_starts\":", cell, turn), static_cast<double>(w.turn_starts));
       CHECK_EQ(number_after(json, "\"n\":", turn, turn_end), static_cast<double>(want_turn.n));
       CHECK(near(number_after(json, "\"median\":", turn, turn_end), want_turn.median, 1e-6));
       CHECK(near(number_after(json, "\"p95\":", turn, turn_end), want_turn.p95, 1e-6));
-      CHECK_EQ(number_after(json, "\"n\":", inh, inh_end), 4.0);
+      CHECK_EQ(number_after(json, "\"n\":", inh, inh_end), static_cast<double>(w.turn_starts));
       CHECK(near(number_after(json, "\"median\":", inh, inh_end), want_inherited.median, 1e-6));
       CHECK(near(number_after(json, "\"p95\":", inh, inh_end), want_inherited.p95, 1e-6));
     }
   }
-  REQUIRE(!per_turn[1].empty());
-  for (const double x : per_turn[1]) CHECK_EQ(x, 1.0);  // no gate: one evaluation a complete turn
+  REQUIRE(!per_turn[1][0].empty());
+  for (const std::vector<double>& v : per_turn[1]) {
+    for (const double x : v) CHECK_EQ(x, 1.0);  // no gate: one evaluation a complete turn
+  }
 
   // The counts do not depend on the threads.
   std::vector<std::string> threaded{"--threads", "3"};
@@ -700,6 +795,18 @@ TEST(turngen_time_exe_figures_are_the_arithmetic_of_its_positions) {
   CHECK(contains(out, "over the counted rounds together"));  // the load, whole, where a round is under a clock tick
   CHECK(contains(out, "load:"));
   CHECK(contains(out, "build:"));
+  // Issue 603's flag is in the build the tool names wherever the compiler
+  // check found the option (CMake passes the check's own result; the mutation
+  // pass's C1: with the flag never added, only the fault sweep's crash
+  // noticed).
+  const std::size_t build_line = out.find("\nbuild:");
+  REQUIRE(build_line != std::string::npos);
+  const std::string build = out.substr(build_line + 1, out.find('\n', build_line + 1) - build_line - 1);
+#if T5D_COMPILER_HAS_NO_ASSUME_SANE_OPERATORS_NEW_DELETE
+  CHECK(contains(build, "-fno-assume-sane-operators-new-delete"));
+#else
+  CHECK(!contains(build, "-fno-assume-sane-operators-new-delete"));
+#endif
   CHECK(contains(out, "RECORDS: 2 turn starts"));
   CHECK(contains(json, "\"rounds\":2,\"warm_up_rounds\":1"));
   // A figure carries what was timed and what the scores were (build-log issue 419).
@@ -778,6 +885,54 @@ TEST(turngen_time_exe_figures_are_the_arithmetic_of_its_positions) {
     CHECK(near(number_after(json, "\"mean\":", w, w_end), want.mean, 2e-9));
   }
   for (const double x : first[0]) CHECK(x > 0);
+
+  // A record's turn start is filed by its MANDATORY boards, not its playable
+  // ones (the mutation pass's T9: the records above have one board, so the
+  // two never differ). The Two Timelines game, every turn start taken: its
+  // 0 to 2 with two mandatory boards, its 3 with one of three playable - each
+  // listed with the selection's own count, and the cells counting by it.
+  const std::string two = (dir / "two-timelines.5dpgn").string();
+  write(two, kTwoTimelines);
+  const fs::path json_two = dir / "two-timelines.json";
+  REQUIRE_EQ(run_tool(T5D_TURNGEN_TIME_EXE,
+                      {"--every", "1", "--max-per-cell", "4", "--per-record", "4", "--rounds", "1", "--k0", "2",
+                       "--widen", "2", "--per-position", "--json", json_two.string(), two},
+                      dir / "stdout-two.txt", dir / "stderr-two.txt"),
+             0);
+  const std::string jt = read_all(json_two);
+  cells::SelectOptions every_one;
+  every_one.every = 1;
+  every_one.max_per_cell = 4;
+  every_one.per_record = 4;
+  const cells::StartSelection two_sel = cells::select_turn_starts({{"two", two}}, every_one);
+  REQUIRE_EQ(two_sel.starts.size(), std::size_t{4});
+  const std::size_t two_positions = jt.find("\"positions\":[");
+  REQUIRE(two_positions != std::string::npos);
+  std::size_t at = two_positions;
+  std::size_t by_class[cells::kMandatory] = {0, 0, 0, 0};
+  bool optional_board = false;
+  for (const cells::TurnStart& s : two_sel.starts) {
+    at = jt.find("{\"source\":\"records\"", at + 1);
+    REQUIRE(at != std::string::npos);
+    const std::size_t end = jt.find('}', at);
+    CHECK_EQ(number_after(jt, "\"mandatory\":", at, end), static_cast<double>(s.mandatory));
+    CHECK_EQ(number_after(jt, "\"playable\":", at, end), static_cast<double>(s.playable));
+    optional_board = optional_board || s.playable != static_cast<std::size_t>(s.mandatory);
+    ++by_class[cells::mandatory_class(s.mandatory)];
+  }
+  REQUIRE(optional_board);  // the case the mutant needs: playable boards beyond the mandatory
+  CHECK_EQ(by_class[0], std::size_t{1});
+  CHECK_EQ(by_class[1], std::size_t{3});
+  for (int cls = 0; cls < cells::kMandatory; ++cls) {
+    const std::string key = std::string("\"mandatory\":\"") + cells::mandatory_name(cls) + "\",\"positions\":";
+    const std::size_t cell = jt.find(key);
+    if (by_class[cls] == 0) {
+      CHECK(cell == std::string::npos || cell > two_positions);  // a class with no position is not listed
+    } else {
+      REQUIRE(cell != std::string::npos && cell < two_positions);
+      CHECK_EQ(number_after(jt, "\"positions\":", cell, two_positions), static_cast<double>(by_class[cls]));
+    }
+  }
 
   // No position: refused.
   CHECK_EQ(run_tool(T5D_TURNGEN_TIME_EXE, {"--rounds", "1"}, dir / "stdout-none.txt", dir / "stderr-none.txt"), 2);

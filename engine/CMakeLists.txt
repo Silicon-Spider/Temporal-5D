@@ -439,9 +439,20 @@ if(MINGW)
 endif()
 target_sources(t5d-tests PRIVATE tests/test_turn_cells.cpp)
 add_dependencies(t5d-tests t5d-tree-count t5d-turngen-time)
+# Whether the compiler check above found issue 603's option - the check's own
+# result, not whether the flag was added - so that the timing tool's test can
+# require the flag in the build line the tool prints wherever the compiler has
+# it (review of 2026-11-29, mutant C1: with the flag never added, only a crash
+# of the fault sweep noticed).
+if(T5D_HAS_NO_ASSUME_SANE_OPERATORS_NEW_DELETE)
+  set(T5D_TEST_EXPECTS_NO_ASSUME_SANE 1)
+else()
+  set(T5D_TEST_EXPECTS_NO_ASSUME_SANE 0)
+endif()
 target_compile_definitions(t5d-tests PRIVATE
   "T5D_TREE_COUNT_EXE=\"$<TARGET_FILE:t5d-tree-count>\""
-  "T5D_TURNGEN_TIME_EXE=\"$<TARGET_FILE:t5d-turngen-time>\"")
+  "T5D_TURNGEN_TIME_EXE=\"$<TARGET_FILE:t5d-turngen-time>\""
+  "T5D_COMPILER_HAS_NO_ASSUME_SANE_OPERATORS_NEW_DELETE=${T5D_TEST_EXPECTS_NO_ASSUME_SANE}")
 
 # Build-log issue 406: what exact move legality costs, position by position
 # (engine/testdata/legality-cost), and the deadlines that reach it.
