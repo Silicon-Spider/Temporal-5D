@@ -10,6 +10,25 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Proposed edits 435 and 436 give every place they name its text (review finding M5)
+
+Edit 436 named section 8.2's tree-form bullet as a place to change without quoting it or saying
+what it should become; edit 435 argued from section 15.7's Gate 1 but left Gate 1's item 2 -
+"what input assembly and transfer cost per evaluation", among the GPU measurements - as it was,
+so that the spec would have called the assembly "to measure (CPU)" in 15.3 and a GPU
+measurement in 15.7, while the CHANGELOG entry of 095a47d named Gate 1 in its `Spec:` line.
+
+- `docs/BUILD_LOG.md` edit 435: a second place - Gate 1's item 2 quoted, and its replacement
+  (the transfer at Gate 1, with the assembly timed again on the GPU host's CPU beside 15.3's CPU
+  figure); edit 436: section 8.2's sentence "a turn with k mandatory boards costs k evaluations
+  along every path ..." quoted, and its replacement, which says it counts one path's mid-turn
+  nodes and points to 15.3's row as the count over the tree (finding M3); issues 418 (b) and
+  420 say so.
+
+Spec: section 15.3's rows "Input assembly and host-to-device transfer per evaluation" and
+"Tree form: evaluations per complete turn ..."; section 15.7's Gate 1, item 2 (edit 435);
+section 8.2, "Evaluating at turn boundaries" (edit 436) - all proposed, none applied here.
+
 ### 2026-11-29 - "Evaluations per complete turn" is an aggregate over the tree, not moves per turn plus one (review finding M3)
 
 The tree-form row's first figure was glossed "the ply split's is its moves per turn plus one" -

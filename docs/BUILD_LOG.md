@@ -7471,7 +7471,8 @@ edits 303-304; the MT-01/02/03 review fixes (2026-11-02) issue 409 (edit 301 cor
     edit 436 carried it. Section 8.2 counts a third way - "a turn with k mandatory boards costs
     k evaluations along every path": one path's mid-turn evaluations, without the turn start
     it reaches - so the user confirms this reading knowing it is neither 8.2's per-path count
-    nor that count plus one (edit 436 now says so);
+    nor that count plus one (edit 436 now says so, and proposes that 8.2's sentence name the
+    difference);
     (c) **inherited expansions per evaluation** = `SearchStats::inherited_nodes` / evaluations;
     (d) **the search** is the seven-position table's (docs/MEASUREMENTS.md): a fresh search to
     400 evaluations, the built-in random evaluator, synchronous, no evaluation cache, every
@@ -7549,7 +7550,9 @@ edits 303-304; the MT-01/02/03 review fixes (2026-11-02) issue 409 (edit 301 cor
     by range, with no model and no forward, in minutes. The commands are in
     docs/MEASUREMENTS.md, not yet measured on a quiet machine. (The re-audit and the brief call
     the counter `NetworkEvaluator.convert_seconds`; it is `CStepDriver`'s - the evaluator never
-    saw the conversion, which is why the serve loop now tells it.) Edit 435.
+    saw the conversion, which is why the serve loop now tells it.) Edit 435 - the row, and section
+    15.7's Gate 1 item 2, which lists the assembly among the GPU measurements (review finding M5
+    of 2026-11-29: the edit first left Gate 1 as it was).
 
 402. **6f's settling scans: their wrapper is not on main** (§13.1 6f "verify the proof-export
     invariant under TT churn for Hunt and the settling scans (§11.3)"; §11.4 "df-pn at the
@@ -12127,33 +12130,57 @@ entry changes in the same edit as its code, which the standing rule defers to up
 no home; the block 435 onwards the main loop assigned).*
 
 435. **Section 15.3, the row "Input assembly and host-to-device transfer per evaluation": its two
-     halves labelled** (issue 420). Where: section 15.3's table, that row's Estimate and Status
-     cells. Says now: "No estimate | 10.2 | to measure, by board-count range". Should say: Estimate -
-     "No estimate. Assembly is the step driver's conversion of a leaf, the evaluator's fit and the
-     collation of the padded batch - on the CPU whatever the device; the transfer is the batch's
-     move to the device"; Status - "assembly: to measure (CPU), by board-count range
-     (`python -m t5d.engine.bench --assembly`; `t5d.engine.evalrate` inside games); transfer: to
-     measure (GPU)". Why: section 15.5 asks that a figure the build cannot measure be "named as
-     deferred", and the row said neither "(GPU)" nor "deferred" though section 15.7's Gate 1 puts
-     the transfer on GPU time; half of it needs no GPU, and the build now has its command
-     (docs/MEASUREMENTS.md, "Input assembly per evaluation"). When the assembly is measured on a
-     quiet machine its figures replace "No estimate" (M4), CPU-labelled.
+     halves labelled; section 15.7's Gate 1 item 2 to match** (issue 420). Two places, one change.
+     - Where: section 15.3's table, that row's Estimate and Status cells. Says now: "No estimate |
+       10.2 | to measure, by board-count range". Should say: Estimate - "No estimate. Assembly is
+       the step driver's conversion of a leaf, the evaluator's fit and the collation of the padded
+       batch - on the CPU whatever the device; the transfer is the batch's move to the device";
+       Status - "assembly: to measure (CPU), by board-count range (`python -m t5d.engine.bench
+       --assembly`; `t5d.engine.evalrate` inside games); transfer: to measure (GPU)".
+     - Where: section 15.7, Gate 1 ("GPU measurements"), item 2. Says now: "2. The batching curve
+       by board-count range (§7.8), and what input assembly and transfer cost per evaluation."
+       Should say: "2. The batching curve by board-count range (§7.8), and what the host-to-device
+       transfer costs per evaluation - with input assembly timed again on the GPU host's CPU, at
+       full batches, beside §15.3's CPU figure for it."
+     Why: section 15.5 asks that a figure the build cannot measure be "named as deferred", and the
+     row said neither "(GPU)" nor "deferred"; half of it needs no GPU, and the build now has its
+     command (docs/MEASUREMENTS.md, "Input assembly per evaluation"). Gate 1's item 2 lists the
+     assembly among the GPU measurements: left as it is, the spec would call the assembly "to
+     measure (CPU)" in 15.3 and a GPU measurement in 15.7 (review finding M5 of 2026-11-29: this
+     edit first changed the row alone, while its reasoning cited Gate 1). The assembly still
+     belongs at Gate 1 as a re-check - the host that feeds the GPU assembles its batches on its
+     own CPU - but its first figure is the CPU's, before any GPU time. When the assembly is
+     measured on a quiet machine its figures replace "No estimate" (M4), CPU-labelled.
 436. **Section 15.3, the row "Tree form: evaluations per complete turn, and inherited expansions per
-     evaluation, by board-count range and mandatory count": what is counted** (issue 418). Where:
-     that row's Estimate cell, and section 8.2's tree-form bullet where it says what the form buys.
-     Says now: "No estimate | 8.2 | to measure (CPU)". Should say (the Estimate cell): "No estimate.
-     Counted by `t5d-tree-count --by-range` on recorded games' turn starts: a complete turn is an
-     evaluated turn start below the root; evaluations per complete turn are the evaluations below
-     the root over the complete turns among them, over the searched tree - a mid-turn node
-     counted once however many complete turns pass through it, and mid-turn nodes on unfinished
-     paths counted too (exactly 1 with no gate; not section 8.2's count along one path);
-     inherited expansions per evaluation are the mid-turn nodes expanded without the
-     network over the evaluations - a fresh search to 400 evaluations, the random evaluator, each
-     gate at its placeholder reading, the median and 95th percentile per cell"; Status unchanged
-     until the command is run, then "measured (counts)" with the figures (M4). Why: the row names
-     two ratios and defines neither, and the build's indicative table counted something else
-     (evaluated turn starts of 400, on seven positions); the counts are deterministic and need no
-     quiet machine.
+     evaluation, by board-count range and mandatory count": what is counted; section 8.2's count
+     along a path told apart from it** (issue 418). Two places.
+     - Where: section 8.2, "Evaluating at turn boundaries", its second sentence. Says now: "Under
+       the ply split, every node inside a turn gets its own network evaluation, so a turn with k
+       mandatory boards costs k evaluations along every path and the same budget sees k times
+       fewer turns ahead." Should say: "Under the ply split, every node inside a turn gets its own
+       network evaluation, so a turn with k mandatory boards costs k evaluations along every path
+       - its k mid-turn nodes, before the turn start it reaches - and the same budget sees k times
+       fewer turns ahead. What a search pays per complete turn over its whole tree is §15.3's
+       tree-form row, a different count: there a mid-turn node shared by the turns completed
+       through it counts once, and paths left unfinished count too." Why: the row's figure and
+       this sentence count differently, and a reader of one would take the other's number (review
+       finding M3 of 2026-11-29: the build's own gloss gave a third, "moves per turn plus one",
+       true of neither in general); this edit first named 8.2 as a place without its text or a
+       replacement (finding M5).
+     - Where: section 15.3, that row's Estimate cell. Says now: "No estimate | 8.2 | to measure
+       (CPU)". Should say (the Estimate cell): "No estimate. Counted by `t5d-tree-count
+       --by-range` on recorded games' turn starts: a complete turn is an
+       evaluated turn start below the root; evaluations per complete turn are the evaluations below
+       the root over the complete turns among them, over the searched tree - a mid-turn node
+       counted once however many complete turns pass through it, and mid-turn nodes on unfinished
+       paths counted too (exactly 1 with no gate; not section 8.2's count along one path);
+       inherited expansions per evaluation are the mid-turn nodes expanded without the
+       network over the evaluations - a fresh search to 400 evaluations, the random evaluator, each
+       gate at its placeholder reading, the median and 95th percentile per cell"; Status unchanged
+       until the command is run, then "measured (counts)" with the figures (M4). Why: the row names
+       two ratios and defines neither, and the build's indicative table counted something else
+       (evaluated turn starts of 400, on seven positions); the counts are deterministic and need no
+       quiet machine.
 437. **Section 15.3, the row "Turn generation (flat form): time to the first k legal turns, and per
      widening step, by board-count range and mandatory count": what is timed** (issue 419). Where:
      that row's Estimate cell. Says now: "No estimate | 8.2 | to measure (CPU)". Should say: "No
