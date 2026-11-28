@@ -10,6 +10,22 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Section 15.2's row 16: an ambiguity that only moves' destinations reach, as a constructed turn (tests; the review's L-2)
+
+The review found that `train/reply_map.py`'s ambiguity is read from both ends of a reply move but
+every constructed case reached it through moves' sources too: its mutant M8c (ambiguity from the
+sources alone) passed all eight tests. `python/tests/train/test_reply_map.py` gains a turn on a custom
+5x5 position (two timelines; +0's board holds White's king alone): White plays +0's board, then jumps
+the knight from -0 onto it, branching (J6) - two new boards descend from +0's, and Black has no piece on
+either, so its replies reach them only as destinations (8 of its 13 moves). At the turn's start the map
+is ambiguous at +0's board, those 8 masked and the quiet reply inside -0 the whole target; at the
+decision point between the two moves nothing is ambiguous. Checked by the file's independent `_check`;
+M8c now fails, re-made and reverted. No code under test changed.
+
+Spec: section 15.2's row 16 (D4) and section 12.4's ambiguity ("two new boards descending from one
+board ... those replies are masked"; reading of spec issue 232); rule J6 of `docs/rules/README.md`. No
+spec text describes the tests and none is proposed.
+
 ### 2026-11-29 - The shared FP32 helpers pinned; the step API's helper compares the per-board logits and fails a NaN (tests; the review's L-1, L-6)
 
 The review found nothing that would notice a later edit loosening `test_cache._close` or

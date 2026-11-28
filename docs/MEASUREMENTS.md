@@ -2865,7 +2865,14 @@ two present boards (no branch, both boards played; the two new boards map each t
 rewinding branch (the present moves back from T3 to T1 and the other present board is left unplayed);
 and that jump's J6 twin (made after its target board was played it branches: ambiguous at the turn's
 start, where one played reply of three survives, and clean at the decision point between the two
-moves). No figure.
+moves). No figure. **A fourth (the review's fix round, 2026-11-29, L-2):** an ambiguity that only
+moves' destinations reach - on a custom 5x5 position (two timelines; -0's board holds a king and a
+knight of each colour, +0's White's king alone), White plays +0's board and then jumps the knight onto
+it, branching (J6); the two new boards from +0's hold no piece of Black's, so Black's 13 candidate
+moves all start on -0 and 8 of them end on one of the two. At the turn's start the map is ambiguous at
++0's board and those 8 are masked; at the decision point between White's moves nothing is. The review's
+mutant M8c (ambiguity read from the moves' sources alone), which passed the file's other tests, fails
+this one; re-made and reverted. The file, 9 tests, ran whole in 1.0 s here.
 
 **Run times, and what the suite gained** (this machine, shared, 12 threads: a guide to what each file
 costs, not a measurement - the same files on a CI runner took 0.6x to 1.9x the development machine's

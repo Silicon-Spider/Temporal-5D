@@ -8,7 +8,10 @@ and the travel cases only random play met until 2026-11-28
 (``tests/engine/test_protocol_every_variant.py``) - a move between two present boards (J4: no
 branch, both boards played), a rewinding branch (the present moves back and releases the other
 present board), and that jump's J6 twin (the same jump made after its target board was played: it
-branches, and the turn start's map is ambiguous at that board).
+branches, and the turn start's map is ambiguous at that board); and, on a custom position, an
+ambiguity that only moves' destinations reach - the two new boards from one board hold no piece of
+the opponent's, so no reply starts on either (the review of 2026-11-29: ambiguity read from the
+moves' sources alone passed every other test here).
 """
 
 from __future__ import annotations
@@ -366,6 +369,56 @@ def test_a_jumps_j6_twin_branches_and_is_ambiguous_at_the_turns_start():
     keys, tpb = board_keys(second), second.layout.tokens_per_board
     touched = {int(t) // tpb for row in mid.moves.tolist() for t in row[:2]}
     assert {keys[(-1, 6)], keys[(0, 7)], keys[(0, 6)]} <= touched, "each new board's own ancestor"
+
+
+#: A custom 5x5 position at White's first move, two timelines (an even start): -0's board holds a king and
+#: a knight of each colour, +0's White's king alone - so no board that descends from +0's holds a piece
+#: of Black's, and no move of Black's starts on one.
+LONE_KING = '[Board "custom"]\n[Size "5x5"]\n[Mode "5D"]\n[k3n/5/5/5/N3K:-0:1:w]\n[5/5/5/5/2K2:+0:1:w]\n\n'
+
+
+def test_an_ambiguity_that_only_moves_destinations_reach():
+    """Ambiguity counts both ends of a reply move (a board a move touches "as its source or
+    destination"). White plays +0's board, then jumps the knight from -0 onto it - history now, so the
+    jump branches (J6): two new boards descend from +0's, its successor and the branch's board, and
+    Black has no piece on either, so Black's replies reach them only as destinations (the king's and
+    the knight's jumps from -0). At the turn's start the map is ambiguous at +0's board - every move
+    into either new board masked - and the reply inside -0 is the whole target; at the decision point
+    between the two moves the successor exists, the branch's board maps to the board it was made from,
+    and nothing is ambiguous. With ambiguity read from the moves' sources alone (the review's mutant
+    M8c, 2026-11-29) the turn's start would be clean."""
+    from t5d.engine import Game
+    from t5d.engine.capi import T5D_MOVE_BRANCHING
+
+    with Game.from_pgn(LONE_KING) as g:
+        g.set_legality(False)
+        g.replay_all()
+        first = _state(g)
+        g.apply(_find(g, "(+0T1)Kc1(+0T1)c2"))
+        second = _state(g)
+        jump = _find(g, "(-0T1)Na1(+0T1)a3")
+        assert jump.has(T5D_MOVE_BRANCHING), "+0's board is history now: the jump branches (J6)"
+        g.apply(jump)
+        assert g.info().obligations_met
+        g.submit()
+        start = _state(g)
+        new = {k for k in board_keys(start) if k not in board_keys(first)}
+        assert new == {(-1, 3), (0, 3), (1, 3)}, "both boards' successors, and the branch's board"
+        moves = g.moves()
+        sources = {(m.from_timeline, m.from_half_turn) for m in moves}
+        into = sum((m.to_timeline, m.to_half_turn) in {(0, 3), (1, 3)} for m in moves)
+        assert sources == {(-1, 3)} and into > 0, "the two new boards from +0's only as destinations"
+        assert {(m.to_timeline, m.to_half_turn) for m in moves} >= {(0, 3), (1, 3)}
+        quiet = next(i for i, m in enumerate(moves) if (m.from_timeline, m.from_half_turn) == (m.to_timeline, m.to_half_turn) == (-1, 3))
+        points, played = [start], [quiet]
+    at_start = map_reply(first, points, played)
+    facts = _check(first, points, played, at_start)
+    assert at_start.ambiguous_boards == (board_keys(first)[(0, 2)],), "+0's board, reached through destinations alone"
+    assert facts["masked"] == into and facts["hits"] == 1 and at_start.target.sum() == pytest.approx(1.0)
+    mid = map_reply(second, points, played)
+    facts = _check(second, points, played, mid)
+    assert mid.ambiguous_boards == () and facts["masked"] == 0 and facts["hits"] == 1
+    assert len(mid.moves) == len(points[0].moves) and mid.target.sum() == pytest.approx(1.0)
 
 
 def test_the_mapped_space_feeds_the_reply_head():
