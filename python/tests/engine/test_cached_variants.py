@@ -38,14 +38,17 @@ dragon or a princess. Engine positions use the lineage reading only (C23; spec i
   typed relations the engine builds (``relations_for``: attack, defence, pin, x-ray, check).
 * ``test_f1_bf16_cached_on_three_variants`` (slow): F1 as shipped but block-causal, BF16.
 
-Tolerances are ``test_cache.py``'s: FP32 2e-5 on the trunk and 1e-4 on every head, bitwise where
-two paths compute the same thing in the same order; the BF16 bounds of ``test_network.py``.
+Tolerances are ``test_cache.py``'s: FP32 2e-5 on the trunk and on every head (its ``_close``,
+absolute; the heads at 1e-4 until 2026-11-28), bitwise where two paths compute the same thing in the
+same order; the step API's evaluations at the same 2e-5 (``_evals_close``; 1e-4 until 2026-11-29);
+the BF16 bounds of ``test_network.py``.
 Random play is for exercising shapes, never evidence about real games (``play.py``).
 """
 
 from __future__ import annotations
 
 import hashlib
+import os
 from dataclasses import replace
 
 import numpy as np
@@ -60,7 +63,7 @@ from t5d.net import NetConfig, build_model
 from t5d.net.cache import CacheConfig, CachedEvaluator, input_digest, reference_output, state_digest
 from t5d.net.state import PIECE_IDS, RELATION_IDS, to_piece_centric
 from tests.engine.helpers import ENGINE_VARIANTS, requires_engine
-from tests.net.test_cache import _close
+from tests.net.test_cache import HEAD_ATOL, _close
 
 pytestmark = requires_engine
 
@@ -101,6 +104,8 @@ GAPS = {"fp32 trunk": 0.0, "fp32 heads": 0.0, "step-api fp32": 0.0}
 def _report_gaps():
     yield
     print("\nlargest gaps, cached against dense:", {k: f"{v:.2e}" for k, v in GAPS.items()})
+    for name, met in sorted(EVALS_MET.items()):
+        print(f"  _evals_close, {name or '(outside pytest)'}:", {k: f"{v:.2e}" for k, v in met.items()})
 
 
 def _model(seed: int, dtype: str = "fp32", layers: int = 2, **flags):
@@ -281,15 +286,36 @@ def _leaf_key(state) -> bytes:
     return h.digest()
 
 
+#: The step API's FP32 tolerance (``_evals_close``): ``test_cache.py``'s bound on a head, absolute, on
+#: an evaluation's move, WDL and categorical logits and on its submit logit, error and moves-left
+#: against a reference's - two summation orders of one function. Measured over every file that
+#: calls the helper (2026-11-29; CPU, torch 2.13.0, 12 threads; ``docs/MEASUREMENTS.md``), the largest:
+#: the logits 1.61e-6 (``test_cached_tree_form.py``; 1.49e-6 here, 1.43e-6 in ``test_phase_form.py``,
+#: 9.5e-7 in ``test_piece_centric_engine.py``), the scalars 1.35e-6 (here) - so the bound sits 12x
+#: and 15x above them. Until 2026-11-29: 1e-4 on the logits, 62x their largest, and ``1e-4 + 1e-5
+#: |reference|`` on the scalars.
+EVALS_ATOL = HEAD_ATOL
+
+#: What ``_evals_close`` compared, the largest by calling test file (as ``test_cache.MET["close"]``;
+#: printed at this module's end under ``-s``): the logits, and the three scalars.
+EVALS_MET: dict[str, dict[str, float]] = {}
+
+
 def _evals_close(a, b, what) -> float:
+    """Two evaluations of the step API within ``EVALS_ATOL``; returns the logits' largest difference."""
+    caller = os.environ.get("PYTEST_CURRENT_TEST", "").split("::", 1)[0]
+    met = EVALS_MET.setdefault(caller, {"logits": 0.0, "scalars": 0.0})
     gap = 0.0
     for name in ("policy_logits", "wdl_logits", "value_logits"):
         x, y = np.asarray(getattr(a, name)), np.asarray(getattr(b, name))
-        np.testing.assert_allclose(x, y, atol=1e-4, rtol=0, err_msg=f"{what} {name}")
+        np.testing.assert_allclose(x, y, atol=EVALS_ATOL, rtol=0, err_msg=f"{what} {name}")
         gap = max(gap, float(np.abs(x - y).max()) if x.size else 0.0)
+    met["logits"] = max(met["logits"], gap)
     for name in ("submit_logit", "error", "moves_left"):
         x, y = float(getattr(a, name)), float(getattr(b, name))
-        assert np.isnan(x) == np.isnan(y) and (np.isnan(x) or abs(x - y) <= 1e-4 + 1e-5 * abs(y)), (what, name, x, y)
+        assert np.isnan(x) == np.isnan(y) and (np.isnan(x) or abs(x - y) <= EVALS_ATOL), (what, name, x, y)
+        if not np.isnan(x):
+            met["scalars"] = max(met["scalars"], abs(x - y))
     return gap
 
 
@@ -570,7 +596,8 @@ def _logit_gap(a, b) -> float:
 
 #: The root leaf against the dense pass: one function through two summation orders (measured under
 #: 1e-6 on these roots, FP32, 2 layers), where the anchor built from the pseudo-legal expansion
-#: misses by 2.4e-5 to 3.6e-4 - so the bound sits between them, tighter than ``_evals_close``'s 1e-4.
+#: misses by 2.4e-5 to 3.6e-4 - so the bound sits between them, tighter than ``_evals_close``'s
+#: (2e-5 since 2026-11-29; 1e-4 before, which the smallest of those misses passed).
 ROOT_DENSE_BOUND = 1e-5
 
 

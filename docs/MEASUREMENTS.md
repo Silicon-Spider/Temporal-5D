@@ -2615,3 +2615,51 @@ custom positions - the rulebook's V3 rows "Simple - No Bishops" (6x6) and "Simpl
 each two turns in - and the synthetic leg on constructions of its own (4x4, 6x6 and 7x7 added). Before,
 the engine leg ran ten of the sixteen variants (21 positions) under one model seed, and the
 constructions one seed.
+
+**Row 1 (and rows 4 to 7 through the shared helper) - the cached path against its reference, FP32**
+(`python/tests/net/test_cache.py`'s `_close`: every output of two evaluations). The helper asserted
+more loosely than its numbers said - `torch.allclose`, whose default relative term adds 1e-5 of each
+reference value to the bound, and 1e-4 on the heads (BUILD_LOG issue 279). It now asserts the largest
+absolute difference: 2e-5 on the trunk and 2e-5 on every head. The largest gaps the helper compared, by
+the file that called it - each file's whole run, slow tests included, as the tests' own recorder kept
+them (`test_cache.MET`):
+
+| File (what calls `_close` there) | Trunk | Heads | Margins under 2e-5 |
+|---|---|---|---|
+| `tests/net/test_cache.py` (rows 1, 4, 5 on the fixture; 16 layers among them) | 3.34e-6 | 2.03e-6 | 6.0x / 9.9x |
+| `tests/net/test_cache_a5.py` (the same rows under A5) | 1.91e-6 | 1.67e-6 | 10x / 12x |
+| `tests/net/test_fork_protocol.py` (row 5 under the protocol) | 1.47e-6 | 1.31e-6 | 14x / 15x |
+| `tests/net/test_layout.py` (A8 through the cache) | 1.43e-6 | 1.58e-6 | 14x / 13x |
+| `tests/net/test_phase_form.py` (row 6 on the fixture) | 1.43e-6 | 1.43e-6 | 14x / 14x |
+| `tests/net/test_turn_refresh.py` (row 7 on the fixture) | 1.91e-6 | **2.38e-6** | 10x / **8.4x** |
+| `tests/net/test_turn_refresh_matrix.py` (row 7's matrix, through `test_turn_refresh.py`) | 1.91e-6 | 1.67e-6 | 10x / 12x |
+| `tests/net/test_turn_refresh_matrix_a5.py` (the same under A5) | 1.91e-6 | 1.67e-6 | 10x / 12x |
+| `tests/engine/test_cached_variants.py` (row 1 on every engine variant) | 1.91e-6 | 1.91e-6 | 10x / 10x |
+| `tests/engine/test_cached_tree_form.py` (row 7 on real actions) | 1.91e-6 | 1.91e-6 | 10x / 10x |
+| `tests/engine/test_network.py` (row 1 on a real game) | 1.46e-6 | 1.19e-6 | 14x / 17x |
+
+The largest trunk gap is `test_cache.py`'s own, at 16 layers - the figure of the entry "Section 15.2's
+network rows on the finished v1" (3.34e-6), now met by a test; the largest head gap is
+`test_turn_refresh.py`'s, 2.38e-6, above that entry's 2.03e-6 (which `test_cache.py` meets too).
+"Heads" here is every head output the helper compares - the value, WDL, moves-left, short-term, error,
+effort and per-board outputs, the submit readouts, the policies (main, soft, optimistic, the reply
+prototype's), the per-square and the leave logits - where that entry's was five of them.
+
+Row 1 at the v1's 16 layers on every geometry is a test since 2026-11-29
+(`test_cached_equals_one_full_pass_at_full_depth_on_every_geometry`, slow): each geometry's first seed
+under the default readings, a 6-move path, and the refreshed root against the dense pass - inside
+`test_cache.py`'s line above. The other three combinations of readings stay probed at 16 layers (that
+entry) and asserted at 2.
+
+**The step API's helper** (`python/tests/engine/test_cached_variants.py`'s `_evals_close`: an
+evaluation's move, WDL and categorical logits and its submit logit, error and moves-left against a
+reference's). It held 1e-4 on the logits and `1e-4 + 1e-5 |reference|` on the scalars; it now holds
+2e-5, absolute, on all of them (`test_cache.py`'s head bound), with no relative term. The largest it
+compared, by calling file (each file's whole run, slow tests included; `EVALS_MET`):
+
+| File | Logits | Scalars | Margins under 2e-5 |
+|---|---|---|---|
+| `tests/engine/test_cached_tree_form.py` | 1.61e-6 | 5.4e-7 | 12x / 37x |
+| `tests/engine/test_cached_variants.py` | 1.49e-6 | 1.35e-6 | 13x / 15x |
+| `tests/engine/test_phase_form.py` | 1.43e-6 | 9.7e-7 | 14x / 21x |
+| `tests/engine/test_piece_centric_engine.py` | 9.5e-7 | 3.6e-7 | 21x / 56x |

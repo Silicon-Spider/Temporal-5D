@@ -21,6 +21,7 @@ from t5d.engine.play import random_position_game
 from t5d.net import NetConfig, build_model, collate, relayout
 from t5d.net.cache import CachedEvaluator, reference_output
 from tests.engine.helpers import RECORDS, requires_engine
+from tests.net.test_cache import _close
 
 pytestmark = requires_engine
 
@@ -94,24 +95,19 @@ def test_every_switch_on_real_positions(mixed_positions):
     _covers_exactly_the_moves(out, [pos])
 
 
-def _close(a, b, atol_trunk, atol):
-    assert torch.allclose(a.trunk, b.trunk, atol=atol_trunk), float((a.trunk - b.trunk).abs().max())
-    assert torch.allclose(a.value_logits, b.value_logits, atol=atol)
-    v = a.move_valid
-    assert torch.allclose(a.policy_logits[v], b.policy_logits[v], atol=atol)
-
-
 @pytest.mark.parametrize("seed", [0, 1])
 def test_cached_equals_one_full_pass_on_a_real_game(seed):
     """Positions along a real game, evaluated incrementally (one causal epoch, the store shared
-    across them) against one full block-causal pass each - FP32, 2 layers."""
+    across them) against one full block-causal pass each - FP32, 2 layers, every output at
+    ``tests/net/test_cache.py``'s tolerances (its ``_close``; until 2026-11-28 the trunk, the value
+    and the policy logits alone, the heads at 1e-4)."""
     model = build_model(NetConfig(trunk_dtype="fp32", n_layers=2, attn_scope="block_causal"), seed=seed).eval()
     cached = CachedEvaluator(model)
     positions = _record_positions("branching")
     epoch = cached.root_epoch(positions[0].state)
     for pos in positions:
         out = cached.evaluate(pos.state, epoch)
-        _close(out, reference_output(model, pos.state), atol_trunk=2e-5, atol=1e-4)
+        _close(out, reference_output(model, pos.state))
         _covers_exactly_the_moves(out, [pos])
     assert cached.store.hits > 0  # later positions reuse earlier positions' frozen boards
 
@@ -128,9 +124,9 @@ def test_cached_equals_one_full_pass_on_random_play():
             child.apply(move)
             if not child.info().obligations_met:
                 pos = child.position()  # mid-action, before the shift
-                _close(cached.evaluate(pos.state, epoch), reference_output(model, pos.state), atol_trunk=2e-5, atol=1e-4)
+                _close(cached.evaluate(pos.state, epoch), reference_output(model, pos.state))
             child.close()
-        _close(cached.evaluate(root.state, epoch), reference_output(model, root.state), atol_trunk=2e-5, atol=1e-4)
+        _close(cached.evaluate(root.state, epoch), reference_output(model, root.state))
 
 
 def test_f1_cached_on_a_real_position():

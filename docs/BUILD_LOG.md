@@ -5891,6 +5891,63 @@ superseded or made moot says so; nothing is deleted.
       self-read is not its stored codes", ('small_board', 0, 0, 'K'), 1); the cache's stored scale
       taken over every head (`kvformat.quantise_fp8`) fails (1) - ("the cache's scale is not its own
       slice's", ('small_board', 0, 0, 'K'), 1). Section 15.2's protocol: proposed edit 419.
+279. **Row 1's shared FP32 comparison asserted a looser bound than it stated: `torch.allclose`'s
+    relative term, and 1e-4 on the heads** (§15.2's rows 1 and 4-7 and its protocol's "tolerance
+    matched to the arithmetic"; register C2, C17, C20, C3a, C26, C27; the 2026-11-28 re-audit, row 1;
+    MEASUREMENTS, "Section 15.2's rows 1, 5, 11, 15, 16, 20 and 21 under the protocol"). **Fixed
+    2026-11-29, in the tests alone; nothing for the user to rule.**
+    - **Found:** `python/tests/net/test_cache.py`'s `_close(a, b, atol_trunk=2e-5, atol=1e-4)`
+      compared every output with `torch.allclose(x, y, atol=...)`. Its default `rtol=1e-5` makes the
+      asserted bound `atol + 1e-5 |y|`: an element of magnitude 1 of the unit-scale trunk output was
+      held to 3e-5, not the 2e-5 the file's docstring and the audit state, and a larger element to
+      more. The heads were held to 1e-4 against gaps measured at 2.0e-6 (49x), with no reason given.
+      Seven other test files import the helper, so rows 4 to 7 carried the same looseness, and
+      `tests/engine/test_network.py` kept a copy of its own (the trunk, the value and the policy
+      alone, at the same bounds). `python/tests/engine/test_cached_variants.py`'s `_evals_close`, the
+      step API's helper (four engine files), had the same: 1e-4 on the logits (62x their largest gap)
+      and `1e-4 + 1e-5 |reference|` on the submit logit, error and moves-left.
+    - **Fixed:** both helpers assert the largest absolute difference, with no relative term -
+      `_close` 2e-5 on the trunk and 2e-5 on every head (`TRUNK_ATOL`, `HEAD_ATOL`), `_evals_close`
+      the same 2e-5 on its logits and scalars (`EVALS_ATOL`). Over everything that calls them the
+      bounds sit 6.0x (`_close`'s trunk), 8.4x (its heads), 12x (`_evals_close`'s logits) and 15x (its
+      scalars) above the largest gap measured. `_close` also fails a shape mismatch instead of
+      broadcasting, and `test_network.py` now imports it - eight files. Each helper keeps the largest
+      gaps it compared by calling file (`test_cache.MET`, `test_cached_variants.EVALS_MET`; printed
+      under `-s`), so the margins below can be re-read from any run.
+    - **Every caller, run whole (slow tests included) on the final code, 2026-11-28 to 2026-11-29**
+      (the development machine, 12 threads; FP32; the turn-refresh matrix files call `_close` through
+      `test_turn_refresh.py`):
+
+      | File | `_close`: trunk / heads | `_evals_close`: logits / scalars |
+      |---|---|---|
+      | `tests/net/test_cache.py` | 3.34e-6 / 2.03e-6 | - |
+      | `tests/net/test_cache_a5.py` | 1.91e-6 / 1.67e-6 | - |
+      | `tests/net/test_fork_protocol.py` | 1.47e-6 / 1.31e-6 | - |
+      | `tests/net/test_layout.py` | 1.43e-6 / 1.58e-6 | - |
+      | `tests/net/test_phase_form.py` | 1.43e-6 / 1.43e-6 | - |
+      | `tests/net/test_turn_refresh.py` | 1.91e-6 / 2.38e-6 | - |
+      | `tests/net/test_turn_refresh_matrix.py` | 1.91e-6 / 1.67e-6 | - |
+      | `tests/net/test_turn_refresh_matrix_a5.py` | 1.91e-6 / 1.67e-6 | - |
+      | `tests/engine/test_cached_variants.py` | 1.91e-6 / 1.91e-6 | 1.49e-6 / 1.35e-6 |
+      | `tests/engine/test_cached_tree_form.py` | 1.91e-6 / 1.91e-6 | 1.61e-6 / 5.4e-7 |
+      | `tests/engine/test_network.py` | 1.46e-6 / 1.19e-6 | - |
+      | `tests/engine/test_phase_form.py` | - | 1.43e-6 / 9.7e-7 |
+      | `tests/engine/test_piece_centric_engine.py` | - | 9.5e-7 / 3.6e-7 |
+
+      The narrowest margins: `_close`'s trunk 6.0x (`test_cache.py`, at 16 layers) and heads 8.4x
+      (`test_turn_refresh.py`); `_evals_close` 12x. No gap is within 10% of a bound.
+    - **Left as they are** (their own comparisons, not these helpers; each a `torch.allclose` or
+      `np.allclose` with its relative term, at 1e-4 on the heads): `tests/net/test_d8.py`'s `_close`
+      (the cached path against the full pass with D8's action: the trunk at 2e-5, the value, policy and
+      submit readout, the action log-probabilities; two call sites), `tests/net/test_perspective.py`'s
+      `_close` (the cached path under A7: the trunk at 2e-5, the value heads, policy, per-board and
+      leave logits; four call sites), `tests/net/test_layout.py` lines 362-364 (A8: the six attention
+      implementations against dense - implementation agreement, not row 1), and
+      `tests/engine/test_piece_centric_engine.py`'s batched-against-alone policy check, line 184 (A5;
+      issue 277's drift). Not measured here; each could take the same treatment.
+    - **Not measured here:** the same gaps on Linux, where FP32 summation orders differ. The bounds
+      were sized on the development machine with 6x or more to spare; CI's first run on the merged tree
+      is the check.
 <!-- A new list, so that the numbers from 140 render as written. -->
 
 140. **M22's "optional moves played" is undefined** (§8.2 "Measure first", §15.1's

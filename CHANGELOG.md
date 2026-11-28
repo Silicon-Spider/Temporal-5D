@@ -10,6 +10,37 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Section 15.2's row 1: the cached path's FP32 tolerances made what they say, the heads' tightened to 2e-5, 16 layers on every geometry (tests; issue 279)
+
+`python/tests/net/test_cache.py`'s `_close` - the comparison of every output of a cached evaluation
+with its reference, which holds row 1 and, through the eight files that import it, rows 4 to 7 -
+asserted more loosely than its numbers said. It used `torch.allclose`, whose default relative term
+adds 1e-5 of each reference value to the bound (an element of magnitude 1 was held to 3e-5, not
+2e-5), and it held every head at 1e-4 against gaps measured at 2.0e-6 - 49x, the re-audit's finding.
+It now asserts the largest absolute difference: 2e-5 on the trunk output and 2e-5 on every head
+(`TRUNK_ATOL`, `HEAD_ATOL`); a shape mismatch fails instead of broadcasting; and it keeps the largest
+gaps it compared, by calling file (`MET`, printed under `-s`). `python/tests/engine/test_cached_variants.py`'s
+`_evals_close` - the step API's comparison, called by four engine files - had the same looseness: 1e-4
+on the move, WDL and categorical logits (62x their largest gap) and `1e-4 + 1e-5 |reference|` on the
+submit logit, error and moves-left. It now holds 2e-5, absolute, on all of them (`EVALS_ATOL`, the head
+bound; no relative term) and keeps its largest gaps by calling file (`EVALS_MET`). Every file that calls
+either helper was run whole on the final code, slow tests included: `_close`'s largest gaps are trunk
+3.34e-6 (`test_cache.py`, at 16 layers; 6.0x under the bound) and heads 2.38e-6 (`test_turn_refresh.py`;
+8.4x), `_evals_close`'s logits 1.61e-6 (`test_cached_tree_form.py`; 12x) and scalars 1.35e-6
+(`test_cached_variants.py`; 15x) - each caller's in BUILD_LOG issue 279 (new) and in MEASUREMENTS'
+entry. A new slow test, `test_cached_equals_one_full_pass_at_full_depth_on_every_geometry`, asserts the
+row at the v1's 16 layers on each of the seven geometries, with the refreshed root against the dense
+pass - a probe run once before; the other three combinations of readings stay asserted at 2 layers and
+probed at 16. `python/tests/engine/test_network.py`'s cached tests use `_close` (they kept a copy of
+their own that compared the trunk, the value and the policy logits alone, the heads at 1e-4); the
+docstrings of `test_cached_variants.py` and `tests/engine/test_phase_form.py` state the tolerances as
+they are. Four local comparisons of the same kind are left at 1e-4 with their relative terms, each
+named in issue 279 with what it compares. No code under test changed.
+
+Spec: section 15.2's row 1 (C2, C17) and, through the shared helpers, rows 4 to 7 (C20, C3a, C26,
+C27); the protocol's "tolerance matched to the arithmetic". No spec text describes the tests and none
+is proposed.
+
 ### 2026-11-29 - Section 15.2's A5 row on every variant the engine sets up, on 6x6 and 7x7 boards, under more seeds (tests)
 
 The re-audit of section 15.2 found the A5 row (piece-centric forward = square-centric forward with
