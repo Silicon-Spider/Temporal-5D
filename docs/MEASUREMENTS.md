@@ -2654,6 +2654,30 @@ as far as the cache does, and no further: both are two summation orders of one f
 result then rounded to BF16. The FP32 row holds to tolerance, not bit for bit (issues 262, 277, 723:
 unchanged).
 
+**Row 21's BF16 arm, the precision it ran at** (the review's fix round, 2026-11-29, M-2;
+`test_invariance.py`'s `BF16_PRECISION`). The bounds above cannot tell a padded batch computed at
+another precision from the position alone: the review's mutant M4b - a BF16 network running a batch of
+more than one position in FP32 and a position alone in BF16 - stayed inside all five (its gaps at most
+2.5x the BF16 noise, on the value logits). So each member's trunk output is also measured against the
+FP32 network of the same seed (the same weights) evaluating the position alone: the RMS over the
+position's own tokens, for the member in the BF16 batch and for the position alone in BF16. A probe over
+the row's batches, the conditions above (model seeds 0-9 at 2 layers on `_padded_states(seed)`, and at
+16 layers model seed 0 on the test's `_padded_states(3)` and seeds 1 and 2 on `_padded_states(4)` and
+`(5)`; 117 members):
+
+| Quantity | 2 layers: tests' cases / all | 16 layers: tests' cases / all | Asserted |
+|---|---|---|---|
+| BF16's distance from FP32, the least (batch or alone) | 2.02e-3 / 1.92e-3 | 2.12e-3 / 2.04e-3 | the batch's above 5e-4 |
+| The two distances' ratio, the largest either way | 1.007 / 1.016 | 1.006 / 1.017 | under 1.25 |
+| The FP32 network's own padded batch from FP32 alone (what M4b's batch is) | 2.3e-7 | 2.7e-7 | - |
+
+The floor sits 3.8x under the least BF16 distance and 1,800x over the FP32 batch's; the factor allows
+15x the largest departure from 1. The test's run met the probe's figures for its cases (least 2.02e-3
+and 2.12e-3, ratio 1.007 and 1.006; `PADDED_MET`). Re-made on the final test and reverted: M4b fails all
+four BF16 cases (the batch 1.4e-7 from FP32, the position alone 2.2e-3: under the floor); every BF16
+forward in FP32 (M4c) fails (1.4e-7 and 0); the batch in BF16 and the position alone in FP32 (M4d, the
+reverse) fails on the ratio (2.1e-3 against 0). The five bounds and their figures are unchanged.
+
 On real positions (`python/tests/engine/test_network.py`: one batch of nine - 3x3, 4x4, 5x5 and 8x8
 boards, 1 to 20 boards a position; FP32, 2 layers): the policy and value logits within 1.13e-6 of the
 position alone under the test's model seed (5) and 1.91e-6 over model seeds 0-7 (no head further). The

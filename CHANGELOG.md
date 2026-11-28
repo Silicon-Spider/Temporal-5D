@@ -10,6 +10,26 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Section 15.2's row 21: the BF16 arm checks the precision it ran at; the test's own mutant check names its assertion (tests; the review's M-2, L-4)
+
+The review found that row 21's BF16 bounds pass a padded batch computed at another precision: its
+mutant M4b (a BF16 network running a batch of more than one position in FP32, a position alone in
+BF16) stayed inside all five, since BF16's whole distance from FP32 is the size of the noise they
+bound. `python/tests/net/test_invariance.py`'s BF16 cases (2 layers, seeds 0-2, and the 16-layer one)
+now also measure each member's trunk output against the FP32 network of the same seed evaluating the
+position alone - for the member in the batch and for the position alone - and require both at BF16's
+distance: the batch's above 5e-4 and the two within a factor of 1.25 of each other
+(`BF16_PRECISION`). Sized from a probe over the row's batches (model seeds 0-9 at 2 layers, 0-2 at 16):
+BF16's distance 1.92e-3 at the least, the ratio 1.017 at most, the FP32 batch's distance 2.7e-7 - the
+floor 3.8x under the first and 1,800x over the last, the factor 15x the largest departure from 1. Re-made
+and reverted: M4b now fails all four BF16 cases, as do every BF16 forward in FP32 (M4c) and the reverse
+of M4b (M4d). And the test's built-in mutant check (padding tokens as keys) asserts the failure it
+expects - `match="outside PADDED_BOUNDS"`, the bounds' assertion now named - not any AssertionError
+(L-4). The five bounds are unchanged; no code under test changed.
+
+Spec: section 15.2's padded-batch row (G9) and its protocol ("tolerances matched to the arithmetic");
+register G1 (the BF16 trunk). No spec text describes the tests and none is proposed.
+
 ### 2026-11-29 - Section 15.2's row 1: the two copies of the old cached-path helper moved to the shared one (tests; the review's M-1)
 
 The review of the seven-row extension found row 1's cached-against-reference comparisons held at
