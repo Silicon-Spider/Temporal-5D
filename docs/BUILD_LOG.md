@@ -800,8 +800,21 @@ pushed after every commit, taking main by merge, never rebase (re-check with `gi
   the mutation pass's tests adopted (TP-1); verified - engine 923 of 923, the Lazy SMP test x3,
   ruff, pytest, verify, and the survivors' re-run (34 of 35 KILLED, M20 equivalent). The
   commit-tier gate is the main loop's at the merge. For the user: readings rows 16-29. **Merged
-  2026-11-27**, with the main loop's battery on the merged tree. The lane is idle; part 2 waits on
-  issue 416 and I21's ranking.
+  2026-11-27**, with the main loop's battery on the merged tree. Part 2 waits on issue 416 and
+  I21's ranking. **Since then (2026-11-29, from main 25a6949; not merged): the done-means
+  re-audit's engine gaps closed** - issue 603's build flag adopted and its GCC report drafted
+  with a reproducer that runs; issue 604 fixed with the allocation-failure sweep of a ladder
+  job's prover; the solver's constructed roots held under the tree form with graph search; the
+  flat generator's every-variant test naming what it compares; section 15.3's two turn rows
+  given their tools (`t5d-tree-count --by-range`, `t5d-turngen-time`: issues 418 and 419, for
+  the user to confirm) and its input-assembly row its CPU half (`evalrate`'s breakdown, `bench
+  --assembly`, `--max-seconds`: issue 420); the whole suite with `--long` run and recorded
+  (issue 417: no regular job runs it - proposed, for the main loop). Edits 435-437. Verified:
+  the build with `--werror`, the default suite 935 of 935, the Lazy SMP test x3, ruff, pytest,
+  verify. The commit-tier and nightly gates are the main loop's at the merge - every truth
+  source is recompiled under the flag. Not run, each a command in docs/MEASUREMENTS.md: the
+  tree-form counts (about 12 minutes), the turn generator's timing and the input assembly's
+  (quiet machine). The lane is idle.
 - `lane/search` (from main 2b752ba, 2026-10-23) - E10 redone and merged (Hunt under 100
   boards, the settling scans under 50, the asset map - off in self-play until I2's steered
   visits are validated, issue 450 - Guard's hook built and off, H44's audit-lane tooling;
@@ -1457,6 +1470,7 @@ threads reach at least one thread's sum (one retry on a shared machine).
 | 2026-11-24 | Round 3 of lane/search (the ladder's tests-only settling-store seam, `ladder.hpp`/`ladder.cpp`; no scanner, prover or search file) | lane/search 22d980e, inside its checks after the whole `--werror --test` run | dev-r, 24 logical; the engine lane's E12 work beside; load 9 / 13 / 20% before, 7 / 7 / 28% after | 32 | 293 / 293 / 293 | 313 / 312 / 317 | none | pass x3 |
 | 2026-11-27 | Register E12's review round (`mcts.cpp`: a collision under a Gumbel root ends the batch; the memory budget's Gumbel term; `validate`'s refusals) | lane/engine dd0c073, after the whole `--werror --test` run (b418c98; its own run 293 / 314) | dev-r, 24 logical; another lane's runs beside; load 64 / 19 / 31% before, 21 / 56 / 12% after | 32 | 293 / 293 / 293 | 314 / 314 / 316 | none | pass x3 |
 | 2026-11-27 | register E12 into main (the Gumbel root search, part 1, with its review round; `mcts.cpp`'s root hooks, off; the main loop's merge battery) | main c2f9013 + lane/engine 68dc4b6, merged tree before the commit | dev-r, 24 logical; a net mutation pass running beside it; load 7% before, 10% after | 32 | 293 / 293 / 293 | 312 / 312 / 310 | none | pass x3 |
+| 2026-11-29 | issue 603's build flag (every source recompiled with `-fno-assume-sane-operators-new-delete`; no scanner, prover or search source changed) and issue 604 (`ladder.cpp`'s catches) | lane/engine, the tree committed as 384053b to 24389cc, before the commits; after the whole default run (935 of 935; its own run 293 / 314) | dev-r, 24 logical; the net lane's tests running beside (two python processes); load not read | 32 | 293 / 293 / 293 | 311 / 310 / 310 | none | pass x3 |
 
 ## Environment
 
@@ -7417,6 +7431,21 @@ edits 303-304; the MT-01/02/03 review fixes (2026-11-02) issue 409 (edit 301 cor
     `root_key` and the candidate index by the formula pinned in `gumbel.hpp` (issue 415 (k)); if a
     format bump comes first for another reason, a per-child g column goes in the same bump.
     Proposed edit 315 records both in register part K.
+417. **The `long_` tests run in no regular job** (§15.5's "every equivalence test green ... every
+    §15.4 invariant holding"; the done-means re-audit of 2026-11-28). 33 tests named `long_*`
+    run only with `--long`; `engine/build.py --test` passes none and CI's engine job runs the
+    default suite, so the long twins of §15.2's rows 18 and 19 and of §15.4's solver, prover,
+    Hunt and ladder clauses are in nobody's pass evidence. The last whole `--long` run on
+    record before this one was 2026-10-03; since then single twins were run by hand on lane
+    trees. Recorded here: the whole suite with `--long` on `lane/engine`'s tree of 2026-11-29
+    (the session log has the result line and the wall time). **For the main loop, then the
+    user - proposed, not built:** a weekly CI job (`.github/workflows/engine-long.yml`,
+    `schedule` once a week and `workflow_dispatch`, ubuntu-24.04, the engine job's steps with
+    `python engine/build.py --clean --werror --test -- --long`, a timeout of 240 minutes or
+    what the first run shows it needs), not a required check; its result line and time written
+    to this log when it changes. Cheaper alternatives, each weaker: run `--long` at the release
+    tier only; or keep it a by-hand run named in the merge battery of any change that touches
+    `src/` or a `long_` test's file. No spec text describes the test runner's tiers.
 418. **§15.3's tree-form row: the readings its tool needed - for the user to confirm** ("Tree
     form: evaluations per complete turn, and inherited expansions per evaluation, by
     board-count range and mandatory count";
@@ -9546,6 +9575,19 @@ edits 303-304; the MT-01/02/03 review fixes (2026-11-02) issue 409 (edit 301 cor
       What the fix does not claim: a decision whose root job failed is not asked again (the
       decision stays open without that verdict - a verdict lost, never a proof, as review
       finding L3 of issue 600 already reads a failed re-root).
+      **What the run found** (2026-11-28/29, `dev-r`, this g++ 16.2.0 with the flag): Hunt's
+      gather makes 4,779 allocations and the settling scan's 4,780 (a job budget of 400
+      nodes); every one failed in turn - 4,674 and 4,675 of them inside the job, each counted
+      out of memory, none a contradiction, nothing printed; 4,675 searches asked the game's
+      prover again after its failure and no fact flipped; about 9 s. **The provers needed no
+      change: they are exception-safe under the sweep** (`prover.cpp` is a truth source and
+      was not touched). Two checks that the test bites: with the old catch put back it fails
+      18,703 checks (the count, and "a contradiction in the rules code" 9,349 times on standard
+      error); and the same test built without issue 603's flag
+      (`-DT5D_HAS_NO_ASSUME_SANE_OPERATORS_NEW_DELETE=OFF`, a scratch build directory) dies of
+      a segmentation fault - issue 603's corruption, met by the sweep and gone with the flag.
+      Not fault-injected: the worker thread's path (the countdown is thread-local); its catch
+      is the same two lines.
 605. **The network job's shard 1 of 4 passed its 90 minutes after decision 7's merge** (CI:
     `.github/workflows/network.yml`, `python/tests/conftest.py`; the main loop, 2026-11-28; run
     46052141668 on d470681, cancelled at the limit while the other three shards passed in 26-52
@@ -13146,3 +13188,35 @@ no home; the block 435 onwards the main loop assigned).*
     rounding on both paths, the self-read equal to the stored codes, every differing code straddled,
     FP32 noise to the first flip, the control). It fails M14 and a cache scale over every head, both
     re-made and reverted. Edit 419 (section 15.2's protocol). Still for the user to review.
+- **2026-11-29 - The done-means re-audit's engine gaps** (`lane/engine`, from main 25a6949; the
+  main loop's brief after its read-only re-audit of 2026-11-28; written while the machine ran
+  timings, built and tested after; eight commits, 384053b to 24389cc).
+  - **Issue 603's flag adopted** (the main loop's decision, after its A/B: no cost outside
+    run-to-run spread): `-fno-assume-sane-operators-new-delete` on every target where the
+    compiler knows it; the tools print it; the code signature, of the truth's sources alone, does
+    not move. The GCC report drafted for the owner to file (`docs/checkpoints/upstream/`), its
+    reproducer run with and without the flag.
+  - **Issue 604 fixed**: an allocation failure inside a ladder job is counted out of memory, not a
+    contradiction, and printed nowhere. The test sweeps every allocation of Hunt's and the root
+    settling scan's gather (4,779 and 4,780): none a contradiction, no fact flipped, the
+    invariants held, about 9 s; with the old catch it fails 18,703 checks, and built without issue
+    603's flag it dies of a segmentation fault - the corruption 603 describes, met for the first
+    time by a test, and gone with the flag. The provers needed no change.
+  - **The tree form under graph search** joins the solver's constructed-root tests (all 28 roots,
+    their claims unchanged, both Q4 readings) and the every-ruleset test (its own tally).
+  - **The flat generator's every-variant test** names the variants it compares and fails a variant
+    it cannot (section 15.2's row 18).
+  - **Section 15.3's rows without a measurement get their tools**: `t5d-tree-count --by-range`
+    (row "tree form: evaluations per complete turn"; deterministic counts, about 12 minutes; issue
+    418), `t5d-turngen-time` (row "turn generation, flat form"; a quiet machine; issue 419), and
+    the input assembly's CPU half (`evalrate`'s breakdown, `bench --assembly`; issue 420; edit 435
+    labels the transfer half "to measure (GPU)"); `evalrate --max-seconds`, so a long F1 run
+    reports the game it cut. Issues 418 and 419's readings are for the user to confirm. Edits
+    435-437.
+  - **The whole suite with `--long`**, the first whole run since 2026-10-03: **968 of 968 passed**,
+    00:33 to 07:11 (6 h 38 min; `dev-r`, the net lane's tests beside it for the first half hour).
+    No regular job runs it - issue 417 proposes a weekly CI job, for the main loop and the user.
+  - Checked: the build with `--werror`; the default suite 935 of 935; the Lazy SMP test x3
+    (293 against 311 / 310 / 310); ruff; pytest on the touched files; verify. The agent stopped at
+    the account's usage limit before writing this entry and item 5's records; the main loop
+    wrote them from its run files.

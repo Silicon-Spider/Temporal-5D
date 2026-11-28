@@ -128,9 +128,11 @@ Other options: `--clean`, `--config Debug`, `--werror`, and arguments for the te
 runner after `--` (`py engine/build.py --test -- zobrist` runs the tests whose names
 contain "zobrist"; `-- --list` lists them). The default run takes a few seconds in
 Release; the long cross-checks of the two mate detectors (tests named `long_*`) run
-only with `-- --long` (or a fragment that names them, `-- long_detectors`): about
-four minutes, most of it the two detectors' cross-checks and the brute-force
-reference's 4,000 positions and their children.
+only with `-- --long` (or a fragment that names them, `-- long_detectors`). There are 33
+of them now - the detectors' cross-checks, the brute-force reference's positions, and the
+long twins of the solver, prover, Hunt, ladder and generator tests - and the whole suite
+with `--long` took 6 h 38 min on 2026-11-29 (968 of 968 passed, `dev-r`, the first half
+hour beside another lane's tests); no regular job runs it (build-log issue 417).
 `tests/test_gate_exe.cpp` runs the `t5d-gate` executable itself (the build passes
 its path), so building `t5d-tests` builds `t5d-gate` first.
 

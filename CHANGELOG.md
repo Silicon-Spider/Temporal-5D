@@ -10,6 +10,21 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - The whole engine suite with `--long`, recorded; the lane's log brought up to its commits (issue 417)
+
+- `docs/BUILD_LOG.md`:
+  - issue 417 (new): the 33 `long_` tests run in no regular job; a weekly CI job is proposed,
+    not built, for the main loop and the user;
+  - the session log records the first whole `--long` run since 2026-10-03 - 968 of 968 passed in
+    6 h 38 min on `lane/engine`'s tree of 2026-11-29;
+  - issue 604's note gains what the fault sweep found (the provers exception-safe; without issue
+    603's flag the sweep dies of a segmentation fault);
+  - `lane/engine`'s line under "Now" and the Lazy SMP timing log follow the lane's commits.
+- `engine/README.md`: the paragraph on the `long_` tests gives today's count and the whole run's
+  time in place of October's "about four minutes".
+
+Spec: no part of the spec describes the test runner's tiers.
+
 ### 2026-11-29 - `evalrate --max-seconds`: a run past its budget reports the game it cut
 
 A default F1 game ran past an hour without ending, and a killed run prints no game line and no
