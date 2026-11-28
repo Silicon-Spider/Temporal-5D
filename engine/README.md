@@ -4777,7 +4777,14 @@ ask in the synchronous mode, out of `take()` otherwise - while the job gives no 
 (build-log issue 604; `mcts_fault_an_allocation_failure_inside_a_ladder_job_is_no_contradiction`
 fails every allocation of a root job's prover in turn: no contradiction counted or printed,
 the search's invariants kept, the counts adding up, and the game's settling prover, asked
-again after its failure, stating no fact its fault-free twin contradicts). A job that finishes
+again after its failure, stating no fact its fault-free twin contradicts). On the worker
+thread nothing of a finished job's handling lets an exception out - the room for the verdict
+is made inside the same guard, and printing a contradiction allocates nothing - since an
+exception leaving that thread would end the process
+(`mcts_fault_an_allocation_failure_on_the_ladders_worker_thread_is_no_contradiction` fails
+every allocation of the worker's handling of a job in turn, the verdict's room the last; a
+test-only hook, `set_job_hook_for_tests`, arms the tests' per-thread fault countdown on the
+worker). A job that finishes
 after its decision ended is `discarded`, not answered. Every job is bounded (a whole-search solver is held
 open, H21; `hunt_ms`/`hunt_nodes` both 0 is refused). The ladder has the **game's
 lifetime** and is shared by a game's fresh searches like the evaluation cache

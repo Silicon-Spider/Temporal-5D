@@ -230,12 +230,18 @@ class VerificationLadder {
     /// ask; otherwise by take(), where their decision is the current one.
     std::uint64_t contradictions = 0;
     /// Jobs an allocation failure ended (std::bad_alloc, from the prover or
-    /// from the room for its verdict): NOT a contradiction - never counted as
-    /// one and never reported (build-log issue 604). The failure reaches the
-    /// caller by the same two routes; the job gives no verdict, and a later
-    /// question starts afresh (Hunt: a new prover; the settling scans: the
-    /// game's prover, whose stores hold facts only and whose tree is rebuilt
-    /// at each question).
+    /// from the room for its verdict - on the asking thread or on the worker
+    /// thread alike): NOT a contradiction - never counted as one and never
+    /// reported (build-log issue 604). The failure reaches the caller by the
+    /// same two routes - out of the ask, or rethrown by take() where the
+    /// job's decision is the current one; on the worker thread nothing of a
+    /// finished job's handling lets an exception out (reporting a
+    /// contradiction allocates nothing), so the process never ends there
+    /// (review findings M1, L2 of 2026-11-29; both paths fault-injected by
+    /// tests through set_job_hook_for_tests). The job gives no verdict, and a
+    /// later question starts afresh (Hunt: a new prover; the settling scans:
+    /// the game's prover, whose stores hold facts only and whose tree is
+    /// rebuilt at each question).
     std::uint64_t out_of_memory = 0;
     std::uint64_t threads_started = 0;  ///< worker threads made (one per ladder, lazily)
     double seconds = 0;           ///< in the provers
@@ -248,6 +254,20 @@ class VerificationLadder {
   /// (the default; nothing outside the tests sets one).
   using VerdictHook = std::function<void(LadderVerdict&)>;
   void set_verdict_hook_for_tests(VerdictHook hook);
+
+  /// TESTS ONLY: a hook called on the thread that runs each job - the asking
+  /// thread in the synchronous mode, the worker thread otherwise - with true
+  /// just before the job's prover starts, and with false once the ladder has
+  /// filed the job's outcome (its verdict's room made, or its failure
+  /// counted), on every path. The seam that lets a test fail an allocation
+  /// on the ladder's own worker thread (the tests' fault countdown is per
+  /// thread: build-log issue 604, review finding M1 of 2026-11-29), and count
+  /// the allocations a job makes. The call with false may hold the ladder's
+  /// lock: the hook must not call the ladder, and must not throw. Set while
+  /// no job is queued or running (std::logic_error otherwise). Null: none (the
+  /// default; nothing outside the tests sets one).
+  using JobHook = std::function<void(bool begins)>;
+  void set_job_hook_for_tests(JobHook hook);
 
   /// TESTS ONLY (6f's TT-churn test through the wired settling path; build-log
   /// spec issue 402's part 5): the solved store and the disproof store the
@@ -289,6 +309,7 @@ class VerificationLadder {
   std::vector<LadderVerdict> done_;
   std::exception_ptr error_;
   VerdictHook hook_;
+  JobHook job_hook_;
   bool running_ = false;
   bool quit_ = false;
   std::atomic<bool> cancel_{false};

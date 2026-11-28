@@ -123,17 +123,22 @@ namespace {
 // its decision. A std::bad_alloc is no contradiction and is never reported
 // here (build-log issue 604): it is counted apart (Stats::out_of_memory) and
 // reaches the caller as it is.
-void report_contradiction(LadderJob job, std::uint64_t decision, const std::exception_ptr& e) {
-  std::string what = "an exception that is not a std::exception";
+// Prints a contradiction without allocating, and throws nothing (build-log
+// issue 604, review finding M1 of 2026-11-29): on the worker thread an
+// exception escaping would end the process, and the exception's text was
+// copied into a std::string, which could itself fail. Now the text is printed
+// where the exception is caught, from the exception itself (`e` keeps it).
+void report_contradiction(LadderJob job, std::uint64_t decision, const std::exception_ptr& e) noexcept {
+  const char* const format =
+      "t5d verification ladder: a %s job of decision %llu threw - a contradiction in the rules code: %s\n";
+  const auto d = static_cast<unsigned long long>(decision);
   try {
     std::rethrow_exception(e);
   } catch (const std::exception& x) {
-    what = x.what();
+    std::fprintf(stderr, format, ladder_job_name(job), d, x.what());
   } catch (...) {
+    std::fprintf(stderr, format, ladder_job_name(job), d, "an exception that is not a std::exception");
   }
-  std::fprintf(stderr,
-               "t5d verification ladder: a %s job of decision %llu threw - a contradiction in the rules code: %s\n",
-               ladder_job_name(job), static_cast<unsigned long long>(decision), what.c_str());
 }
 
 }  // namespace
@@ -166,11 +171,13 @@ bool VerificationLadder::ask_for(std::uint64_t decision, LadderJob kind, const G
       ++stats_.asked;
     }
     try {
+      if (job_hook_) job_hook_(true);
       LadderVerdict v = run(job);  // inline: the search's thread, no clock (H15)
       const double seconds = v.seconds;
       std::lock_guard<std::mutex> lock(m_);
       done_.push_back(std::move(v));  // its room may fail too: the job then ends as below
       stats_.seconds += seconds;
+      if (job_hook_) job_hook_(false);
     } catch (const std::bad_alloc&) {
       // An allocation failure - in the prover, or in the room for its verdict
       // - is no contradiction in the rules code (build-log issue 604): not
@@ -180,6 +187,7 @@ bool VerificationLadder::ask_for(std::uint64_t decision, LadderJob kind, const G
         std::lock_guard<std::mutex> lock(m_);
         ++stats_.out_of_memory;
       }
+      if (job_hook_) job_hook_(false);
       throw;
     } catch (...) {
       {
@@ -187,6 +195,7 @@ bool VerificationLadder::ask_for(std::uint64_t decision, LadderJob kind, const G
         ++stats_.contradictions;
       }
       report_contradiction(job.kind, job.decision, std::current_exception());
+      if (job_hook_) job_hook_(false);
       throw;
     }
     return true;
@@ -242,6 +251,12 @@ void VerificationLadder::set_verdict_hook_for_tests(VerdictHook hook) {
   hook_ = std::move(hook);
 }
 
+void VerificationLadder::set_job_hook_for_tests(JobHook hook) {
+  std::lock_guard<std::mutex> lock(m_);
+  if (running_ || !queue_.empty()) throw std::logic_error("set_job_hook_for_tests: while no job is queued or running");
+  job_hook_ = std::move(hook);
+}
+
 void VerificationLadder::use_settling_stores_for_tests(SolvedStore* proofs, DisproofStore* disproofs) {
   std::lock_guard<std::mutex> lock(m_);
   if (!options_.synchronous) {
@@ -278,6 +293,7 @@ void VerificationLadder::worker() {
     queue_.pop_front();
     running_ = true;
     lock.unlock();
+    if (job_hook_) job_hook_(true);
     std::optional<LadderVerdict> v;
     std::exception_ptr error;
     bool out_of_memory = false;  // an allocation failure: no contradiction (build-log issue 604)
@@ -289,21 +305,36 @@ void VerificationLadder::worker() {
     } catch (...) {
       error = std::current_exception();
     }
-    if (error && !out_of_memory) report_contradiction(job.kind, job.decision, error);
+    if (error && !out_of_memory) report_contradiction(job.kind, job.decision, error);  // allocates nothing
     lock.lock();
     running_ = false;
     const bool current = job.decision == decision_ && !quit_;
+    bool filed = false;
+    if (!error && !v->stats.stopped_by_cancel && current) {
+      // The room for the verdict may fail too (review finding M1 of
+      // 2026-11-29): an exception leaving this thread's function would end
+      // the process, so the failure ends the job out of memory, as one in the
+      // prover does, and reaches take(). push_back then leaves the verdict and
+      // done_ as they were (LadderVerdict moves without throwing).
+      const double seconds = v->seconds;
+      try {
+        done_.push_back(std::move(*v));  // answered when taken
+        stats_.seconds += seconds;
+        filed = true;
+      } catch (const std::bad_alloc&) {
+        error = std::current_exception();
+        out_of_memory = true;
+      }
+    }
     if (error) {
       ++(out_of_memory ? stats_.out_of_memory : stats_.contradictions);
       if (current) error_ = error;  // take() rethrows it
     } else if (v->stats.stopped_by_cancel) {
       ++stats_.cancelled;
-    } else if (current) {
-      stats_.seconds += v->seconds;
-      done_.push_back(std::move(*v));  // answered when taken
-    } else {
+    } else if (!filed) {
       ++stats_.discarded;
     }
+    if (job_hook_) job_hook_(false);
     idle_cv_.notify_all();
   }
 }

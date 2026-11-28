@@ -9603,8 +9603,28 @@ edits 303-304; the MT-01/02/03 review fixes (2026-11-02) issue 409 (edit 301 cor
       error); and the same test built without issue 603's flag
       (`-DT5D_HAS_NO_ASSUME_SANE_OPERATORS_NEW_DELETE=OFF`, a scratch build directory) dies of
       a segmentation fault - issue 603's corruption, met by the sweep and gone with the flag.
-      Not fault-injected: the worker thread's path (the countdown is thread-local); its catch
-      is the same two lines.
+      ~~Not fault-injected: the worker thread's path (the countdown is thread-local); its catch
+      is the same two lines.~~ *Corrected by the review of 2026-11-29 (findings M1 and L2; the
+      mutation pass's L8 and L9 survived every test):* the worker thread's path was not the
+      same - the room for its verdict (`done_.push_back`, under the lock) was outside every
+      `try`, and `report_contradiction` copied the exception's text into a `std::string`; an
+      allocation failure in either left the thread's function by exception, and the process
+      ended (`std::terminate`). **Fixed (2026-11-29):** the worker makes the verdict's room
+      inside a `try` - a failure there ends the job out of memory and reaches `take()`, as one
+      in the prover does - and `report_contradiction` is `noexcept` and allocates nothing (it
+      prints the exception's own text where it is caught), so a contradiction stays a
+      contradiction and nothing in a finished job's handling lets an exception out. **The
+      test** (`mcts_fault_an_allocation_failure_on_the_ladders_worker_thread_is_no_contradiction`):
+      a test-only job hook (`VerificationLadder::set_job_hook_for_tests`, called on the thread
+      that runs each job just before its prover starts and once its outcome is filed) arms the
+      countdown on the worker thread; every allocation of the worker's handling of a Hunt job
+      and of a root settling scan is failed in turn on a fresh asynchronous ladder (one prover
+      thread, a node budget): each counted out of memory, never a contradiction, nothing
+      printed, no verdict, `take()` rethrowing the `std::bad_alloc` once, the counts adding up.
+      With the old unguarded push put back, the test ends the process at the sweep's last
+      allocation - the verdict's room ("terminate called after throwing an instance of
+      'std::bad_alloc'", exit 0xC0000409). The run's counts are in the session log (the fix
+      round's entry).
 605. **The network job's shard 1 of 4 passed its 90 minutes after decision 7's merge** (CI:
     `.github/workflows/network.yml`, `python/tests/conftest.py`; the main loop, 2026-11-28; run
     46052141668 on d470681, cancelled at the limit while the other three shards passed in 26-52

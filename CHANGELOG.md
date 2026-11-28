@@ -10,6 +10,37 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - An allocation failure on the ladder's worker thread no longer ends the process (review findings M1, L2; mutants L8, L9)
+
+Issue 604's fix covered the synchronous ladder's room for a verdict but not the worker
+thread's: `done_.push_back` there was outside every `try`, and `report_contradiction` copied
+the exception's text into a `std::string` - an allocation failure in either left the worker
+thread's function by exception and ended the process (`std::terminate`), while the header and
+issue 604's note said the case reached the caller. No test faulted the worker thread (the
+tests' fault countdown is per thread), so mutants that counted a worker's `std::bad_alloc` as a
+contradiction (L8) or never handed it to `take()` (L9) survived.
+
+- `engine/src/ladder.cpp`: the worker makes the verdict's room inside a `try` - a failure there
+  ends the job out of memory and reaches `take()`, as a failure in the prover does;
+  `report_contradiction` is `noexcept` and allocates nothing (it prints the exception's own text
+  where it is caught), so a contradiction stays one and nothing in a finished job's handling
+  lets an exception out.
+- `engine/include/t5d/ladder.hpp`: a test-only job hook (`set_job_hook_for_tests`), called on the
+  thread that runs each job just before its prover starts and once its outcome is filed, on
+  every path; `Stats::out_of_memory`'s comment says what now holds.
+- `engine/tests/test_mcts_faults.cpp`:
+  `mcts_fault_an_allocation_failure_on_the_ladders_worker_thread_is_no_contradiction` arms the
+  countdown on the worker through the hook and fails every allocation of the worker's handling
+  of a Hunt job and of a root settling scan in turn (4,674 and 4,675): each counted out of
+  memory, none a contradiction, nothing printed, `take()` rethrowing the `std::bad_alloc` once,
+  the counts adding up. With the old unguarded push put back it ends the process at the last
+  allocation, the verdict's room (exit 0xC0000409).
+- `docs/BUILD_LOG.md` issue 604's note (its "not fault-injected ... the same two lines" struck
+  and corrected), `engine/README.md` (the ladder's scheduler).
+
+Spec: no part of the spec describes the ladder's counters or its threads' error handling
+(register H14, H23 unaffected).
+
 ### 2026-11-29 - The turn-start selection takes each position once, spread over a record's play (review finding H1)
 
 The review of `lane/engine`'s re-audit gaps (25a6949..d9522aa) found that the selection

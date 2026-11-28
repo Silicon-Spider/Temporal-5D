@@ -1766,3 +1766,100 @@ TEST(mcts_fault_an_allocation_failure_inside_a_ladder_job_is_no_contradiction) {
   // (sweep_ladder_job_faults).
   sweep_ladder_job_faults(0);
 }
+
+TEST(mcts_fault_an_allocation_failure_on_the_ladders_worker_thread_is_no_contradiction) {
+  // Issue 604 on the asynchronous ladder (review findings M1, L2, and the
+  // mutation pass's L8 and L9 of 2026-11-29): its jobs run on its worker
+  // thread, out of reach of the tests' fault countdown (it is per thread) -
+  // so the ladder's test-only job hook arms the countdown there, on the
+  // worker, just before the job's prover starts, and reads and disarms it
+  // once the job's outcome is filed. Every allocation of the worker's
+  // handling of a Hunt job and of a root settling scan is failed in turn, on
+  // a fresh ladder each time (one prover thread, a node budget, no clock:
+  // deterministic). The last of them is the room for the verdict (done_
+  // starts empty): before the fix a failure there left the worker thread's
+  // function by exception, and the process ended (std::terminate). At each
+  // fault: the job is counted out of memory, never a contradiction, nothing
+  // printed, no verdict given, and take() rethrows the std::bad_alloc - once;
+  // the ladder's counts add up.
+  const GameState root = asset_position();
+  SearchParams params;
+  params.expand.square_features = SquareFeatures::None;
+  params.verification_threads = 1;  // the prover on the worker thread alone
+  const LadderOptions options = ladder_options(params);
+  REQUIRE(!options.synchronous);
+  std::filesystem::create_directories(T5D_TEST_SCRATCH);
+  const std::filesystem::path capture_file =
+      std::filesystem::path(T5D_TEST_SCRATCH) / "worker-thread-fault-stderr.txt";
+  for (const LadderJob kind : {LadderJob::Hunt, LadderJob::RootSettling}) {
+    // Fault-free: the allocations of the job's handling on the worker thread.
+    long long total = 0;
+    {
+      constexpr long long kFar = std::numeric_limits<long long>::max();
+      VerificationLadder ladder(options, root.rules(), root.multiverse().ruleset());
+      long long left = 0;
+      ladder.set_job_hook_for_tests([&left](bool begins) {
+        if (begins) {
+          t5d_test::alloc::fail_countdown = kFar;
+        } else {
+          left = t5d_test::alloc::fail_countdown;
+          t5d_test::alloc::fail_countdown = -1;
+        }
+      });
+      (void)ladder.begin_decision();
+      ladder.ask(kind, root, {}, 3, 0, kFaultedJobNodes);
+      ladder.wait_idle();
+      total = kFar - left;
+      REQUIRE_EQ(ladder.take().size(), std::size_t{1});
+      const VerificationLadder::Stats st = ladder.stats();
+      REQUIRE_EQ(st.contradictions + st.out_of_memory, std::uint64_t{0});
+      REQUIRE(total > 100);
+    }
+    std::size_t faults = 0;
+    std::size_t rethrown = 0;
+    std::string printed;
+    {
+      CapturedStderr capture(capture_file);
+      for (long long k = 0; k < total; ++k) {
+        VerificationLadder ladder(options, root.rules(), root.multiverse().ruleset());
+        bool fired = false;
+        ladder.set_job_hook_for_tests([k, &fired](bool begins) {
+          if (begins) {
+            t5d_test::alloc::fail_countdown = k;
+          } else {
+            fired = t5d_test::alloc::fail_countdown < 0;
+            t5d_test::alloc::fail_countdown = -1;
+          }
+        });
+        (void)ladder.begin_decision();
+        ladder.ask(kind, root, {}, 3, 0, kFaultedJobNodes);
+        ladder.wait_idle();
+        const VerificationLadder::Stats st = ladder.stats();
+        CHECK(fired);  // every allocation counted fault-free is one the job makes again
+        faults += fired ? 1u : 0u;
+        CHECK_EQ(st.asked, std::uint64_t{1});
+        CHECK_EQ(st.contradictions, std::uint64_t{0});   // an allocation failure is none (L8)
+        CHECK_EQ(st.out_of_memory, std::uint64_t{1});    // ... it is counted out of memory, once (L8)
+        bool threw = false;
+        try {
+          (void)ladder.take();
+        } catch (const std::bad_alloc&) {
+          threw = true;
+        }
+        CHECK(threw);  // ... and reaches the caller through take() (L9)
+        rethrown += threw ? 1u : 0u;
+        CHECK(ladder.take().empty());  // rethrown once, and no verdict
+        const VerificationLadder::Stats after = ladder.stats();
+        CHECK_EQ(after.asked,
+                 after.answered + after.cancelled + after.discarded + after.contradictions + after.out_of_memory);
+      }
+      printed = capture.end();
+    }
+    std::printf("  the asynchronous ladder's %s job: %lld allocations on its worker thread, %zu faults, each counted "
+                "out of memory and rethrown by take() (%zu), none a contradiction\n",
+                kind == LadderJob::Hunt ? "Hunt" : "root settling", total, faults, rethrown);
+    CHECK(printed.find("a contradiction in the rules code") == std::string::npos);  // nothing reported (L8)
+    CHECK_EQ(faults, static_cast<std::size_t>(total));
+    CHECK_EQ(rethrown, static_cast<std::size_t>(total));
+  }
+}
