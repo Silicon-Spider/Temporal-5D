@@ -2574,3 +2574,44 @@ live, RMS 2.0e-3): the F1 tests' bounds hold by 3.1x or more. Against MT-04's fi
 over three seeds. With FP8 frozen K/V the engine positions' trunk RMS (4.47e-3) is above the synthetic
 trees' at 16 layers (3.94e-3) and 1.8x inside `test_cache.py`'s FP8 bound; no test asserts FP8 on
 engine positions.
+
+### Section 15.2's rows 1, 5, 11, 15, 16, 20 and 21 under the protocol - the gaps the extended tests met (numerics; no threshold, no verdict)
+
+**What it is.** The re-audit of section 15.2 (2026-11-28, at main 25a6949) found seven rows green but
+short of the row's protocol - on seeds, on geometries, on variants, or holding a tolerance far above
+what was measured. Their tests were extended (CHANGELOG, the entries of 2026-11-29). This entry holds
+every figure those tests, and the probes beside them, measured, with the bound each sits under. No
+threshold applies. The lane's stop rule - a gap within 10% of its bound, or over it - was applied to
+every figure here, and none met it: the narrowest margin is 1.5x, outside the tests' seeds (row 11,
+below); over the tests' own cases it is 2.1x.
+
+**Conditions.** 2026-11-28 and 2026-11-29, machine `dev-r`, shared with other lanes' jobs (the
+numerics do not depend on the load; the run times at the end do, and are a guide only); PyTorch
+2.13.0+cpu, Python 3.14.7, NumPy 2.5.2, 12 torch threads; the engine library built Release at main
+25a6949 (`ninja`: no work to do). The tree: main 25a6949 with these changes uncommitted in the
+working tree - the test files as committed with this entry. Each file's figures come from a run of
+the whole file on its final text (slow tests included, `T5D_REQUIRE_ENGINE=1`): the five files that
+changed after their first whole run (`test_cache.py`, `test_invariance.py`, `test_quant.py`,
+`test_piece_centric.py`, `tests/engine/test_network.py`) were run again whole on 2026-11-29 and met
+the same figures to the last digit. Random weights at initialisation scale; no autograd
+(`python/tests/conftest.py`'s default for every test not marked `grad`). The v1's configuration at the
+v1's width, 2 layers or its 16 as each part says. "The tests' cases" are what the suite asserts; a
+probe ran the tests' own helpers - bytecode-identical to the committed ones, the bounds aside, which
+the probe set to infinity - over those cases and further seeds, with nothing asserted. A gap is the
+largest absolute difference unless it says RMS.
+
+**Row 20 - the piece-centric forward against the masked square-centric reference** (A5; FP32, 2
+layers; `python/tests/net/test_piece_centric.py`, `python/tests/engine/test_piece_centric_engine.py`).
+
+| Leg | Cases | Heads | Trunk | Bounds | Margins |
+|---|---|---|---|---|---|
+| Engine positions, typed relations on: 29 - the start of each of the 16 variants the engine sets up, 3 records, 3 special-move positions, 2 custom boards (below), random play on three variants (13, 16 and 20 boards; the last two also with a search leaf's legal moves) - in batches of six | model seeds 2, 3 (the test's) and 0, 1, 4, 5 | 1.67e-6 | 1.43e-6 | 1e-5 / 3e-5 | 6.0x / 21x |
+| The 18 constructions, one position each, boards 3x3 to 8x8 | model and position seeds (6, 41), (7, 42), (8, 43) (the test's) and (9, 44), (10, 45) | 1.55e-6 | 1.43e-6 | 1e-5 / 3e-5 | 6.5x / 21x |
+
+The largest of each leg falls inside the test's own seeds (engine positions: seed 3; constructions:
+seed 6, on `registers_0_16`). No variant the engine sets up by name has a 6x6 or a 7x7 board: its
+sixteen are 3x3, 4x4, 5x5 and 8x8 (`engine/src/variants.cpp`). The engine leg meets those two sizes on
+custom positions - the rulebook's V3 rows "Simple - No Bishops" (6x6) and "Simple - No Queens" (7x7),
+each two turns in - and the synthetic leg on constructions of its own (4x4, 6x6 and 7x7 added). Before,
+the engine leg ran ten of the sixteen variants (21 positions) under one model seed, and the
+constructions one seed.

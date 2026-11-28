@@ -15,7 +15,8 @@ order within a board, destinations from the candidate moves - are placeholders (
   feature is A1's at the same (board, cell); the transforms (board order, translation, the register
   counts, the colour-swapped mirror) commute with the conversion, which is idempotent; section 15.2's
   adversarial constructions; injected mutants of the conversion are caught.
-* **The network (A5.2)** - the proposed section 15.2 row (BUILD_LOG proposed edit 190): "piece-centric
+* **The network (A5.2)** - section 15.2's A5 row (BUILD_LOG proposed edit 190, applied by the
+  2026-11-15 review): "piece-centric
   forward = square-centric forward with the non-token squares removed as keys". The reference is the
   same-seed A1 network on the square-centric batch with a caller's ``attn_mask`` that removes the
   dropped squares as keys; its heads read the kept tokens (the per-board and global square pools over
@@ -26,8 +27,10 @@ order within a board, destinations from the candidate moves - are placeholders (
   one logit per candidate move in the engine's order, promotions sharing one destination token apart
   by D1's offset alone; no parameter and no draw changes; the invariance suite and the colour-swapped
   mirror (A7) hold under A5; block-sparse attention stays lossless, sparse and one block at a time.
-* **The refusals (A5.3)**: the block-causal scope (config and forward), the cached path, the cache
-  bench, D4's reply prototype, a batch of the other tokenisation, a mixed batch (issues 251, 252).
+* **The refusals (A5.3)**: D4's reply prototype (issue 251), a batch of the other tokenisation, a
+  mixed batch. The block-causal scope (config and forward), the cached path and the cache bench were
+  refused until decision 7 of the 2026-11-15 review (issue 252) and are taken since
+  (``test_the_block_causal_scope_and_the_cached_path_take_a5``).
 * **The cost model (A5.5)**: ``cost.token_counts`` against the layouts, and the analytic figures
   section 14.4's arithmetic rests on.
 """
@@ -152,6 +155,9 @@ A5_CONSTRUCTIONS = {
     "fairy": lambda s: synthetic_state(s, 12, n_timelines=3, fairy_prob=0.7),
     "size_5": lambda s: synthetic_state(s, 10, n_timelines=4, width=5, height=5, deep_travel_prob=1.0),
     "size_3": lambda s: synthetic_state(s, 8, n_timelines=3, width=3, height=3),
+    "size_4": lambda s: synthetic_state(s, 8, n_timelines=3, width=4, height=4),
+    "size_6": lambda s: synthetic_state(s, 9, n_timelines=3, width=6, height=6),
+    "size_7": lambda s: synthetic_state(s, 9, n_timelines=4, width=7, height=7, deep_travel_prob=1.0),
     "registers_4_0": lambda s: synthetic_state(s, 10, n_timelines=3, regs_per_board=4, global_regs=0),
     "registers_0_16": lambda s: synthetic_state(s, 10, n_timelines=3, regs_per_board=0),
     "submit_only": lambda s: replace(shifted(synthetic_state(s, 9, n_timelines=3), legal=True), moves=np.zeros((0, 3), dtype=np.int64)),
@@ -569,11 +575,16 @@ def test_the_equivalence_under_every_flag_that_composes(flags):
 
 @pytest.mark.parametrize("construction", list(A5_CONSTRUCTIONS))
 def test_the_equivalence_on_every_construction(construction):
-    """Section 15.2's adversarial constructions (the register arms with networks to match)."""
-    s = A5_CONSTRUCTIONS[construction](41)
-    m5, m1 = _models(6, regs_per_board=s.regs_per_board, global_regs=s.global_regs)
-    with torch.no_grad():
-        assert_equivalent(m5, m1, [s], [a5(s)])
+    """Section 15.2's adversarial constructions (the register arms with networks to match; boards of
+    every square size from 3x3 to 8x8), three model seeds, each on a position of its own (one seed,
+    and no 4x4, 6x6 or 7x7 board, until 2026-11-28). Measured (2026-11-28; CPU, torch 2.13.0, 12
+    threads; these three seed pairs and two more): the heads within 1.5e-6 of the reference, the
+    trunk within 1.4e-6 - the bounds 6.5x and 21x above."""
+    for model_seed, state_seed in ((6, 41), (7, 42), (8, 43)):
+        s = A5_CONSTRUCTIONS[construction](state_seed)
+        m5, m1 = _models(model_seed, regs_per_board=s.regs_per_board, global_regs=s.global_regs)
+        with torch.no_grad():
+            assert_equivalent(m5, m1, [s], [a5(s)])
 
 
 def test_the_equivalence_in_bf16():

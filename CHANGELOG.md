@@ -10,6 +10,29 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Section 15.2's A5 row on every variant the engine sets up, on 6x6 and 7x7 boards, under more seeds (tests)
+
+The re-audit of section 15.2 found the A5 row (piece-centric forward = square-centric forward with
+the non-token squares removed as keys) short on variants and seeds: its engine-position test met
+ten of the sixteen variants under one model seed, and its per-construction test ran one seed.
+`python/tests/engine/test_piece_centric_engine.py`: the positions are now the start of every variant
+the engine sets up (`ENGINE_VARIANTS`), the records, the special-move positions, random play - and
+two custom positions, because no variant the engine sets up has a 6x6 or a 7x7 board (its sixteen
+are 3x3, 4x4, 5x5 and 8x8): the rulebook's V3 rows "Simple - No Bishops" and "Simple - No Queens",
+two turns in. 29 positions (21 before); the equivalence runs under model seeds 2 and 3, in batches of
+six; a new test holds the sixteen starts by fingerprint and the board sizes at exactly 3x3 to 8x8.
+`python/tests/net/test_piece_centric.py`: the constructions gain 4x4, 6x6 and 7x7 boards (18, was 15;
+each of the six tests parametrized over them gains the three) and the equivalence on them runs three
+model seeds. Two stale docstrings corrected (the row is no longer "proposed"; the block-causal scope
+and the cached path are taken since decision 7, not refused). Measured (`docs/MEASUREMENTS.md`, the new
+entry "Section 15.2's rows 1, 5, 11, 15, 16, 20 and 21 under the protocol", whose head and conditions
+come with this change): the heads within 1.67e-6 and the trunk within 1.43e-6 of the reference - over
+six model seeds on the engine positions and five seed pairs on the constructions - against the tests'
+unchanged 1e-5 and 3e-5 (6.0x and 21x). No code under test changed.
+
+Spec: section 15.2's A5 row (register A5) and its protocol ("several seeds", "every variant"); no
+spec text describes the tests, and none is proposed.
+
 ### 2026-11-28 - Build log: the quiet-machine block paused for a restart
 
 `docs/BUILD_LOG.md`, the main loop's work items: the quiet-machine block started at main 1d09117
