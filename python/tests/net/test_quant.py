@@ -27,7 +27,13 @@ Network tolerances, measured (CPU, torch 2.13, 2026-10-23) and the bounds set 3-
   6.0e-3, policy 5.3e-2: post-RoPE rounding in the frozen board's own frame. Bounds 6e-3, 8e-3,
   6e-2. Re-measured with C15's FP8 frozen K/V as well (2026-10-23, the same conditions, worst over
   3 x 4 trees): FP8 K/V trunk RMS 2.8e-3 (max 5.5e-2), value 1.4e-3, policy 1.5e-2; exact K/V
-  2.9e-3 (max 5.3e-2), value 2.2e-3, policy 2.5e-2. The same bounds.
+  2.9e-3 (max 5.3e-2), value 2.2e-3, policy 2.5e-2. The same bounds. On every geometry of
+  ``test_cache.py`` (2026-11-28, the finished v1, 12 threads; model seeds 0-5, each on the tree of
+  its own seed, four moves): the projections alone, trunk RMS 2.9e-3, value 1.7e-3, policy 1.8e-2
+  (the bounds 2.1x, 4.8x and 3.3x above); with FP8 frozen K/V, 4.0e-3, 2.9e-3, 2.8e-2 (1.5x, 2.7x,
+  2.2x) - over the tests' own model seeds 0-2 every bound holds by 2.1x or more, and the 1.5x is
+  the register arm (4 per board, no global) at model seed 5. The bounds are unchanged; where the
+  flips fall follows the thread count (``test_cache.py``).
 
 The clamp before the cast (``round_e4m3``, ``quantise``) cannot be observed on this backend: torch
 2.13's CPU conversion to ``float8_e4m3fn`` saturates by itself, so removing the clamp changes no
@@ -64,7 +70,7 @@ from t5d.net.quant import (
 )
 from t5d.net.rope import apply_rope
 from t5d.net.tree import SearchTree
-from tests.net.test_cache import _random_moves, _root
+from tests.net.test_cache import GEOMETRIES, _random_moves, _root
 
 # --- the element format: an independent decode, from OCP's definition -------------------------
 
@@ -532,44 +538,70 @@ def test_the_attention_operands_are_rounded_after_rope(impl, quantised, monkeypa
     assert not quantised or differs == 2 * cfg.n_layers, "rounding after RoPE differs from rotating rounded operands"
 
 
-def test_the_cache_takes_linear_only_fp8_and_refuses_quantised_attention():
+#: The cache tests' cases: every geometry of ``test_cache.py`` under model seeds 0-2. Per commit,
+#: the standard geometry under model seed 0 - what these tests ran until 2026-11-28; the rest ``slow``.
+CACHE_CASES = [
+    pytest.param(geometry, seed, id=f"{geometry}-seed{seed}", marks=[] if (geometry, seed) == ("standard", 0) else [pytest.mark.slow])
+    for geometry in GEOMETRIES
+    for seed in (0, 1, 2)
+]
+
+
+def _cache_trees(geometry: str, model_seed: int) -> list[int]:
+    """The tree seeds of one case: the model seed's own tree - and, for the standard geometry under
+    model seed 0, tree 1 as well (the two trees these tests ran until 2026-11-28)."""
+    return [model_seed] + ([1] if (geometry, model_seed) == ("standard", 0) else [])
+
+
+#: Section 15.2's row 11 with the projections in FP8, the cache tests' bounds (the module docstring).
+CACHE_FP8_BOUNDS = {"trunk_rms": 6e-3, "value": 8e-3, "policy": 6e-2}
+
+
+def _cached_against_the_full_pass(model, geometry: str, tree_seed: int) -> dict[str, float]:
+    """Along a random 4-move path from a root of ``geometry``: every node's cached evaluation
+    against the full pass, within ``CACHE_FP8_BOUNDS``. Returns the largest gaps met."""
+    root = _root(geometry, tree_seed)
+    tree = SearchTree(CachedEvaluator(model), root)
+    node = tree.root
+    worst = dict.fromkeys(CACHE_FP8_BOUNDS, 0.0)
+    for move in [None, *_random_moves(root, np.random.default_rng(tree_seed), 4)]:
+        if move is not None:
+            node = tree.child(node, move)
+        g = _gaps(tree.evaluate(node), reference_output(model, node.state))
+        assert all(g[k] < bound for k, bound in CACHE_FP8_BOUNDS.items()), (geometry, tree_seed, move, g)
+        worst = {k: max(v, g[k]) for k, v in worst.items()}
+    return worst
+
+
+@pytest.mark.parametrize(("geometry", "model_seed"), CACHE_CASES)
+def test_the_cache_takes_linear_only_fp8_and_refuses_quantised_attention(geometry, model_seed):
     """The cached path (C2, deferred): with the projections alone in FP8 it equals the full pass
     along a search path - per-token scales are the same wherever a token is computed - up to the
     rare flips of a different FP32 summation order (the module docstring); with attention quantised
     it refuses: post-RoPE rounding depends on the frame, and the cache computes a frozen board in a
-    frame of its own (spec issue 238)."""
-    base = build_model(NetConfig(n_layers=2, trunk_dtype="fp32", attn_scope="block_causal"), seed=0).eval()
+    frame of its own (spec issue 238). On every geometry of ``test_cache.py`` and model seeds 0-2
+    (``CACHE_CASES``; one model on the standard geometry until 2026-11-28), the bounds unchanged."""
+    base = build_model(NetConfig(n_layers=2, trunk_dtype="fp32", attn_scope="block_causal"), seed=model_seed).eval()
     with pytest.raises(NotImplementedError, match="trunk_quant_attention"):
         CachedEvaluator(base.with_trunk_quant("fp8_e4m3"))
-    for seed in (0, 1):
-        model = base.with_trunk_quant("fp8_e4m3", trunk_quant_attention=False)
-        root = _root("standard", seed)
-        tree = SearchTree(CachedEvaluator(model), root)
-        node = tree.root
-        for move in [None, *_random_moves(root, np.random.default_rng(seed), 4)]:
-            if move is not None:
-                node = tree.child(node, move)
-            g = _gaps(tree.evaluate(node), reference_output(model, node.state))
-            assert g["trunk_rms"] < 6e-3 and g["value"] < 8e-3 and g["policy"] < 6e-2, g
+    model = base.with_trunk_quant("fp8_e4m3", trunk_quant_attention=False)
+    for tree_seed in _cache_trees(geometry, model_seed):
+        _cached_against_the_full_pass(model, geometry, tree_seed)
 
 
-def test_the_cache_with_fp8_frozen_kv_and_fp8_projections():
+@pytest.mark.parametrize(("geometry", "model_seed"), CACHE_CASES)
+def test_the_cache_with_fp8_frozen_kv_and_fp8_projections(geometry, model_seed):
     """C15's FP8 frozen K/V under the projections-only FP8 trunk: the cache serves it, equal to the
     full pass - which rounds the frozen K/V as the cache stores them - up to the same rounding flips
     (the module docstring). This is the combination G8's QAT can train a block-causal network for
     and the cache serve; with QAT's default (attention quantised too) the cache refuses
-    (``test_the_cache_refuses_a_network_switched_under_it``; issue 239(a))."""
-    base = build_model(NetConfig(n_layers=2, trunk_dtype="fp32", attn_scope="block_causal", frozen_kv_format="fp8"), seed=0).eval()
-    model = base.with_trunk_quant("fp8_e4m3", trunk_quant_attention=False)
-    for seed in (0, 1):
-        root = _root("standard", seed)
-        tree = SearchTree(CachedEvaluator(model), root)
-        node = tree.root
-        for move in [None, *_random_moves(root, np.random.default_rng(seed), 4)]:
-            if move is not None:
-                node = tree.child(node, move)
-            g = _gaps(tree.evaluate(node), reference_output(model, node.state))
-            assert g["trunk_rms"] < 6e-3 and g["value"] < 8e-3 and g["policy"] < 6e-2, g
+    (``test_the_cache_refuses_a_network_switched_under_it``; issue 239(a)). On every geometry of
+    ``test_cache.py`` and model seeds 0-2 (``CACHE_CASES``; one model on the standard geometry until
+    2026-11-28), the bounds unchanged."""
+    cfg = NetConfig(n_layers=2, trunk_dtype="fp32", attn_scope="block_causal", frozen_kv_format="fp8")
+    model = build_model(cfg, seed=model_seed).eval().with_trunk_quant("fp8_e4m3", trunk_quant_attention=False)
+    for tree_seed in _cache_trees(geometry, model_seed):
+        _cached_against_the_full_pass(model, geometry, tree_seed)
 
 
 @pytest.mark.parametrize(

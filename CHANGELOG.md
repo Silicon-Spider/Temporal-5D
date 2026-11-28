@@ -10,6 +10,35 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Section 15.2's row 11 on every geometry: the cache under the FP8 projections, and the exact FP8 rounding test; the "grad mode" remark corrected (tests, MEASUREMENTS)
+
+The re-audit found row 11's FP8-projections leg - the clause the 2026-11-15 review added to the row -
+on one model seed and the standard geometry, and the exact 16-layer rounding test on two geometries at
+one seed. `python/tests/net/test_quant.py`: the two cache tests
+(`test_the_cache_takes_linear_only_fp8_and_refuses_quantised_attention`,
+`test_the_cache_with_fp8_frozen_kv_and_fp8_projections`) run every geometry of `test_cache.py` under
+model seeds 0-2, 21 cases each, at their bounds of 2026-10-23, unchanged (trunk RMS 6e-3, value 8e-3,
+policy 6e-2); the case that ran before (standard, model seed 0, trees 0 and 1) stays non-slow and the
+other twenty are `slow`. Measured: over the tests' cases every bound holds by 2.1x or more; over model
+seeds 0-5 the narrowest margin is 1.5x (trunk RMS 3.96e-3, the register arm at seed 5, with FP8 frozen
+K/V) - FP8 rounding flips, whose place follows the thread count. `python/tests/net/test_cache.py`:
+`test_fp8_cache_rounds_exactly_as_the_fp8_network_at_full_depth` runs every geometry at seed 0 and
+small_board and deep travel at seeds 1 and 2 (eleven cases, was two), and records what each case met
+(`MET["fp8 rounding"]`); every exact assertion holds, and its FP32-noise bound (4e-6) sits 4.5x above
+the largest figure met (the control's inputs, 8.8e-7). The 2-layer flip-bound test is unchanged, and its
+docstring says why: its flips follow the thread count, and the exact test is the check at depth.
+
+`docs/MEASUREMENTS.md`, "Row 11's FP8 cache at FP32 resolution": the entry said the exact test runs in
+grad mode. It does not - `python/tests/conftest.py` runs every test not marked `grad` under
+`torch.no_grad()`. Measured both ways: small_board at seed 0 gives 64,502 differing codes without
+autograd (the test, as pytest runs it) and 43,693 with it; the entry's table of 2026-11-28 holds the
+autograd-on figures (re-made 2026-11-29: the same count and noise figures). The text is corrected in
+place, and the figures the test meets under pytest are recorded per case in MEASUREMENTS' new entry. No
+bound and no assertion turned on the mode. No code under test changed.
+
+Spec: section 15.2's row 11 (G1, G2, C15) and its protocol; no spec text describes the tests and none
+is proposed. BUILD_LOG issue 278 (the exact test) is unchanged in substance.
+
 ### 2026-11-29 - Section 15.2's padded-batch row under its protocol: BF16, the adversarial geometries, three seeds, 16 layers (tests)
 
 The re-audit found the row (a position evaluated in a padded batch = the same position evaluated

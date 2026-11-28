@@ -671,7 +671,14 @@ def test_fp8_cache_equals_the_fp8_network_at_fp32_resolution():
     flip: on Linux CI one flip moved a logit by 1.3e-3 (FP32 summation order differs by
     platform). The trunk's RMS is what discriminates - a frozen board reading its own K/V
     unquantised (mutant M14) gives trunk RMS 7.6e-3 (19x the bound), value 3.5e-3, policy
-    2.4e-2."""
+    2.4e-2.
+
+    Left on the standard geometry and seeds 0-2 when the row's other tests went to every geometry
+    (2026-11-28): where the flips fall follows the FP32 summation order, and with it the thread
+    count (``docs/MEASUREMENTS.md``: one 2-layer case's policy gap was 1.9e-4 at 12 threads and
+    2.5e-3 at 8), so a flip bound measured on more cases at one thread count would not carry to
+    another machine's. The check at depth and on every geometry is the exact one below, which
+    sets no tolerance on the flips."""
     for seed in (0, 1, 2):
         model = _model(seed, frozen_kv_format="fp8")
         root, moves = _bf16_trees(seed)
@@ -690,7 +697,10 @@ def test_fp8_cache_equals_the_fp8_network_at_fp32_resolution():
 #: rounding the identity the inputs differed by at most 7.8e-7 at any layer; before the first FP8
 #: flip (always at layer 1) the scales by at most 5.1e-7 (1.7e-7 at layer 0), the inputs by 4.8e-7,
 #: and the inputs behind a first flip by 1.5e-7 (2.7e-7 absolute). 4e-6 is 5x the largest of them
-#: and 34 FP32 ulps.
+#: and 34 FP32 ulps. Over the exact test's eleven cases as pytest runs them (2026-11-29; every
+#: geometry, no autograd - ``MET["fp8 rounding"]``): the control's inputs at most 8.8e-7, the scales
+#: 5.4e-7, the inputs 5.2e-7 and those behind a first flip 1.5e-7, so the bound is 4.5x the largest;
+#: the first flip at layer 1 at every node, but at layer 2 at some of small_board's at seed 0.
 _FP32_NOISE = 4e-6
 _E4M3_MAX = 448.0
 
@@ -842,16 +852,22 @@ def _check_fp8_rounding(model, rec: _RoundingRecorder, node, rounded: list, wher
     return {"flips": flips, "first": first, **met}
 
 
+#: The exact rounding test's cases: every geometry at seed 0, and the two geometries it ran alone
+#: until 2026-11-28 (small_board, the re-run's worst case, and deep travel) at seeds 1 and 2.
+EXACT_ROUNDING_CASES = [(g, 0) for g in GEOMETRIES] + [(g, s) for g in ("small_board", "deep_travel") for s in (1, 2)]
+
+
 @pytest.mark.slow
-@pytest.mark.parametrize("geometry", ["small_board", "deep_travel"])
-def test_fp8_cache_rounds_exactly_as_the_fp8_network_at_full_depth(geometry, monkeypatch):
+@pytest.mark.parametrize(("geometry", "seed"), EXACT_ROUNDING_CASES, ids=[f"{g}-seed{s}" for g, s in EXACT_ROUNDING_CASES])
+def test_fp8_cache_rounds_exactly_as_the_fp8_network_at_full_depth(geometry, seed, monkeypatch):
     """(e), C15 at the v1's 16 layers, exact - no tolerance set on the FP8 flips (BUILD_LOG issue 278,
     the main loop's decision (c), beside test_fp8_cache_equals_the_fp8_network_at_fp32_resolution's
     2-layer bound, kept). Under the FP32 trunk the cached path and the FP8 network's forward differ
     only in summation order; at depth the FP8 rounding flips that order tips compound (4 differing
     codes at layer 1, 1.2% of the codes at layer 15 on small_board), and their gap reaches mutant M14's,
     so no output bound tells them apart. What row 11 protects is asserted instead, at every layer, on
-    every frozen board, for K and V, at every node of the tree:
+    every frozen board, for K and V, at every node of the tree - on every geometry at seed 0, and on
+    small_board and deep travel at seeds 1 and 2 as well (``EXACT_ROUNDING_CASES``):
 
     1. each path's scale is its own slice's - the board's own tokens, the layer, K or V, a head - and
        before the first flip the two scales agree to FP32 noise (``_FP32_NOISE``, relative);
@@ -866,8 +882,14 @@ def test_fp8_cache_rounds_exactly_as_the_fp8_network_at_full_depth(geometry, mon
 
     Given 1-3, a differing code straddles by arithmetic; 4's straddle guards the comparison, and its
     noise bound with 5 is what says the paths differ in summation order only. M14 (a frozen board
-    reading its own K/V unquantised) fails 3; a cache scale over every head fails 1."""
-    seed = 0
+    reading its own K/V unquantised) fails 3; a cache scale over every head fails 1.
+
+    No flip count is asserted, only that some code differs: the count follows the FP32 summation
+    order, and with it the thread count and autograd (small_board, seed 0, 12 threads: 64,502 codes
+    without autograd - how pytest runs this test, ``tests/conftest.py`` - and 43,693 with it). What
+    each case met - its count, the first layer with a flip, the largest of each noise figure, the
+    mode - is kept in ``MET["fp8 rounding"]``. The eleven cases took 224 s together on a loaded
+    machine (2026-11-29)."""
     model = _model(seed, layers=16, frozen_kv_format="fp8")
     rounded = _record_forward_rounding(monkeypatch)
     rec = _RoundingRecorder(model)
@@ -875,11 +897,18 @@ def test_fp8_cache_rounds_exactly_as_the_fp8_network_at_full_depth(geometry, mon
     root, moves = _trees(geometry, seed)
     tree = SearchTree(rec, root)
     node, total = tree.root, 0
+    met = {"flips": 0, "first": set(), "scale": 0.0, "inputs": 0.0, "first_flips": 0.0, "control": 0.0}
     for i, move in enumerate([None, *moves]):
         if move is not None:
             node = tree.child(node, move)
         tree.evaluate(node)
-        total += _check_fp8_rounding(model, rec, node, rounded, (geometry, i))["flips"]
+        found = _check_fp8_rounding(model, rec, node, rounded, (geometry, seed, i))
+        total += found["flips"]
+        met["first"].add(found["first"])
+        for name in ("scale", "inputs", "first_flips"):
+            met[name] = max(met[name], found[name])
+    met["flips"], met["grad"] = total, torch.is_grad_enabled()
+    MET["fp8 rounding"][(geometry, seed)] = met
     assert total > 0, "no FP8 code differs: the comparison saw no flip, so its straddle check went unexercised"
 
     # (5) The control: FP8 rounding the identity on both paths, everything else equal.
@@ -906,7 +935,9 @@ def test_fp8_cache_rounds_exactly_as_the_fp8_network_at_full_depth(geometry, mon
                 for kv, (f_in, _) in enumerate(pair):
                     f = f_in[:, tok]
                     noise = float((raw[layer, kv] - f).abs().max()) / float(f.abs().max())
-                    assert noise <= _FP32_NOISE, ("control: the inputs differ beyond FP32 noise", geometry, i, b, layer, "KV"[kv], noise)
+                    where = (geometry, seed, i, b, layer, "KV"[kv])
+                    assert noise <= _FP32_NOISE, ("control: the inputs differ beyond FP32 noise", where, noise)
+                    met["control"] = max(met["control"], noise)
 
 
 @pytest.mark.parametrize("geometry", list(GEOMETRIES))

@@ -2471,9 +2471,17 @@ test's two and many timelines, 12 threads), the bounded figures and their margin
 
 The control's inputs measured in part 1: at most 7.8e-7 at any layer (5.1x). The flip count follows
 the FP32 summation order, which PyTorch's grad mode changes: the same case gives 64,502 differing codes
-under `torch.no_grad()` (part 1's probes, layer by layer the same) and 43,693 in grad mode (the test),
-each reproducible; the test asserts no count, only that some code differs. Run time at 12 threads: 7.4 s
-(small_board) and 17.3 s (deep travel), the control included. Two mutants re-made and reverted:
+under `torch.no_grad()` (part 1's probes, layer by layer the same) and 43,693 with autograd on, each
+reproducible; the test asserts no count, only that some code differs. *Corrected 2026-11-29: this
+sentence said the test ran in grad mode. It does not. `python/tests/conftest.py` runs every test not
+marked `grad` under `torch.no_grad()`, and under pytest this case gives 64,502 (the test now records
+its mode and its count, `test_cache.MET`). The table above holds the figures with autograd on (the test's
+body run outside pytest's default): its 43,693, 134,156 and 92,846 and its noise figures are that mode's -
+re-run 2026-11-29, small_board gives 43,693 codes with autograd on (scales 5.1e-7, inputs 4.8e-7,
+first flips 6.8e-8, the control 6.8e-7) and 64,502 without (5.4e-7, 5.1e-7, 6.3e-8, 7.8e-7), 12 threads.
+What the test meets under pytest, on every geometry, is in "Section 15.2's rows 1, 5, 11, 15, 16, 20
+and 21 under the protocol" below; no bound and no assertion turned on the mode.* Run time at 12
+threads: 7.4 s (small_board) and 17.3 s (deep travel), the control included. Two mutants re-made and reverted:
 M14 (`compute_board`'s self-read unquantised) fails assertion 3 at node 0, layer 0, K, board 1 ("the
 cache's self-read is not its stored codes"); the cache's stored scale taken over every head
 (`kvformat.quantise_fp8`) fails assertion 1 at the same place ("the cache's scale is not its own
@@ -2652,6 +2660,56 @@ position alone under the test's model seed (5) and 1.91e-6 over model seeds 0-7 
 test's bound went from 1e-4 with `torch.allclose`'s relative term to 1e-5, absolute: 5.2x. At the
 evaluator's level (`python/tests/engine/test_pool.py`) the row's test runs a third model seed; its gaps
 over seeds 0-3 are in "G12's merged forwards against a position alone" (at most 1.0e-6 against 1e-5).
+
+**Row 11 - the cache with the projections in FP8** (G1, G2; `python/tests/net/test_quant.py`'s two
+cache tests; FP32 trunk, 2 layers, `trunk_quant="fp8_e4m3"` with the attention operands unquantised;
+every geometry of `test_cache.py`, model seed = tree seed, a random 4-move path, each node's cached
+evaluation against `reference_output`). The bounds are those of 2026-10-23, unchanged: trunk RMS
+6e-3, value 8e-3, policy 6e-2.
+
+| Network | Cases | Trunk RMS | Value | Policy | Margins |
+|---|---|---|---|---|---|
+| Projections in FP8, frozen K/V as computed | the tests': 7 geometries x model seeds 0-2 (and seed 0 on tree 1, standard) | 2.89e-3 (registers 4/0, seed 2) | 1.43e-3 (5x5, seed 0) | 1.70e-2 (5x5, seed 0) | 2.1x / 5.6x / 3.5x |
+| ... | model seeds 0-5 | 2.89e-3 | 1.66e-3 (standard, seed 3) | 1.79e-2 (standard, seed 3) | 2.1x / 4.8x / 3.3x |
+| Projections and frozen K/V in FP8 | the tests' | 2.82e-3 (standard, model 0 on tree 1) | 2.92e-3 (standard, seed 2) | 2.75e-2 (duplicated, seed 1) | 2.1x / 2.7x / 2.2x |
+| ... | model seeds 0-5 | 3.96e-3 (registers 4/0, seed 5) | 2.92e-3 | 2.75e-2 | **1.5x** / 2.7x / 2.2x |
+
+Largest trunk RMS by geometry, model seeds 0-5 (projections only / with FP8 K/V): standard 1.37e-3 /
+2.82e-3, duplicated 1.23e-3 / 2.16e-3, deep travel 1.38e-3 / 1.88e-3, many timelines 4.9e-4 / 1.29e-3,
+5x5 1.53e-3 / 2.27e-3, even start 1.43e-3 / 1.86e-3, registers 4/0 2.89e-3 / 3.96e-3. **The narrowest
+margin, 1.5x, is the register arm (4 per board, no global register) at model seed 5, with FP8 frozen
+K/V - outside the tests' seeds**; over the tests' cases every bound holds by 2.1x or more. These are
+FP8 rounding flips, and where they fall follows the summation order and so the thread count (the entry
+"Row 11's FP8 cache at FP32 resolution"): 12 threads here. The tests ran one model (seed 0) on the
+standard geometry before.
+
+**Row 11 - the exact rounding test on every geometry**
+(`test_fp8_cache_rounds_exactly_as_the_fp8_network_at_full_depth`: 16 layers, FP32 trunk, FP8 frozen
+K/V, 6 nodes a tree). It ran small_board and deep travel at seed 0; it runs every geometry at seed 0
+and those two at seeds 1 and 2. Its exact assertions hold in all eleven cases; what it bounds by FP32
+noise (4e-6, relative), as the test met it under pytest:
+
+| Case | Codes that differ | First layer with a flip | Scales before the first flip | Inputs before the first flip | Inputs behind a first flip | The control's inputs, any layer |
+|---|---|---|---|---|---|---|
+| standard, seed 0 | 176,170 | 1 | 3.2e-7 | 4.3e-7 | 9.5e-8 | 7.2e-7 |
+| duplicated, seed 0 | 119,465 | 1 | 3.8e-7 | 4.1e-7 | 1.5e-7 | 6.4e-7 |
+| deep travel, seed 0 | 106,701 | 1 | 4.0e-7 | 4.4e-7 | 1.0e-7 | 6.5e-7 |
+| many timelines, seed 0 | 56,433 | 1 | 4.3e-7 | 4.1e-7 | 5.7e-8 | 7.6e-7 |
+| small_board, seed 0 | 64,502 | 1, at some nodes 2 | 5.4e-7 | 5.1e-7 | 6.3e-8 | 7.8e-7 |
+| even start, seed 0 | 99,265 | 1 | 3.2e-7 | 5.0e-7 | 1.4e-7 | 6.2e-7 |
+| registers 4/0, seed 0 | 111,679 | 1 | 4.2e-7 | 4.1e-7 | 1.4e-7 | 7.8e-7 |
+| small_board, seed 1 | 32,418 | 1 | 4.5e-7 | 5.1e-7 | 1.3e-7 | 7.0e-7 |
+| small_board, seed 2 | 44,615 | 1 | 4.2e-7 | 5.2e-7 | 6.1e-8 | 8.8e-7 |
+| deep travel, seed 1 | 72,404 | 1 | 3.5e-7 | 4.5e-7 | 9.0e-8 | 7.0e-7 |
+| deep travel, seed 2 | 101,910 | 1 | 3.7e-7 | 4.2e-7 | 1.1e-7 | 6.1e-7 |
+| Largest, and 4e-6 over it | - | - | 5.4e-7, 7.4x | 5.2e-7, 7.7x | 1.5e-7, 27x | 8.8e-7, 4.5x |
+
+The counts are autograd-off counts: the entry "Row 11's FP8 cache at FP32 resolution" recorded
+small_board's as 43,693 "in grad mode (the test)", which is the count with autograd on; the test runs
+without it and gives 64,502 (corrected there, 2026-11-29). No count is asserted. The 2-layer flip-bound
+test (`test_fp8_cache_equals_the_fp8_network_at_fp32_resolution`) is as it was - standard geometry,
+seeds 0-2: its flips follow the thread count, so a bound measured on more cases at 12 threads would not
+carry to another machine, and at depth the exact test above is the check.
 
 **Row 1 (and rows 4 to 7 through the shared helper) - the cached path against its reference, FP32**
 (`python/tests/net/test_cache.py`'s `_close`: every output of two evaluations). The helper asserted
