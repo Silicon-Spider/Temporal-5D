@@ -2813,6 +2813,30 @@ compared, by calling file (each file's whole run, slow tests included; `EVALS_ME
 | `tests/engine/test_phase_form.py` | 1.43e-6 | 9.7e-7 | 14x / 21x |
 | `tests/engine/test_piece_centric_engine.py` | 9.5e-7 | 3.6e-7 | 21x / 56x |
 
+Since the review's fix round (2026-11-29, L-6) the helper also compares the flat form's per-board
+logits (`board_logits`, given on both sides or neither) at the same 2e-5, and every array it compares
+must be finite on both sides (numpy's `assert_allclose` passed two NaNs in one place); and both shared
+helpers are pinned by tests of their own (L-1: a value of the trunk or of any head, or of any array or
+scalar `_evals_close` compares, moved by 5e-5 fails and by 1e-6 passes). The four files run whole again
+on the final helper (one session, 2026-11-29, 12 threads; slow tests included), with `test_cache.py`:
+the logits and scalars above to the digit, and the per-board logits - every network evaluation gives
+them -
+
+| File | Per-board logits | Margin under 2e-5 |
+|---|---|---|
+| `tests/engine/test_cached_tree_form.py` | 5.96e-7 | 34x |
+| `tests/engine/test_cached_variants.py` | 5.96e-7 | 34x |
+| `tests/engine/test_phase_form.py` | 4.77e-7 | 42x |
+| `tests/engine/test_piece_centric_engine.py` | 4.17e-7 | 48x |
+
+No NaN met. `test_cache.py`'s own figures unchanged (3.34e-6 / 2.03e-6; the pinning tests restore its
+recorder). Whole-file times in that session: `test_cache.py` 793 s (142 tests), `test_cached_variants.py`
+513 s (113), `test_cached_tree_form.py` 331 s (43), `test_phase_form.py` 559 s (67),
+`test_piece_centric_engine.py` 8.9 s (25). Re-made and reverted against the pinning tests: `_close` with
+a relative term back (`1e-3 |y|`) fails all 18 of its cases; its heads at 1e-4 fail the 17 head cases;
+`_evals_close` at its old bounds fails its seven; its NaN check replaced by `assert_allclose` fails the
+NaN test.
+
 **Row 15 - targets re-derived from stored records** (I15; `python/tests/train/test_targets.py`, 36
 cases: 12 games x 3 target configurations; `test_completed_q_arm.py`, 10 games). Every target array
 is compared bit for bit, so there is no gap to record; what the games held on this machine, under the

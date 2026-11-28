@@ -40,7 +40,8 @@ dragon or a princess. Engine positions use the lineage reading only (C23; spec i
 
 Tolerances are ``test_cache.py``'s: FP32 2e-5 on the trunk and on every head (its ``_close``,
 absolute; the heads at 1e-4 until 2026-11-28), bitwise where two paths compute the same thing in the
-same order; the step API's evaluations at the same 2e-5 (``_evals_close``; 1e-4 until 2026-11-29);
+same order; the step API's evaluations at the same 2e-5, every value finite where it must be
+(``_evals_close``; 1e-4 until 2026-11-29, and the flat form's per-board logits uncompared);
 the BF16 bounds of ``test_network.py``.
 Random play is for exercising shapes, never evidence about real games (``play.py``).
 """
@@ -49,6 +50,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 from dataclasses import replace
 
 import numpy as np
@@ -57,7 +59,7 @@ import torch
 
 from t5d.engine import Game
 from t5d.engine.capi import T5D_MOVE_TRAVEL, T5D_NO_LIMIT, T5D_SPLIT_BOARD_MOVE, T5D_SPLIT_FLAT, T5D_SPLIT_TREE
-from t5d.engine.evaluator import CachedNetworkEvaluator, NetworkEvaluator, _split, run_search, state_of
+from t5d.engine.evaluator import CachedNetworkEvaluator, Evaluation, NetworkEvaluator, _split, run_search, state_of
 from t5d.engine.play import ROYAL_IDS
 from t5d.net import NetConfig, build_model
 from t5d.net.cache import CacheConfig, CachedEvaluator, input_digest, reference_output, state_digest
@@ -287,8 +289,9 @@ def _leaf_key(state) -> bytes:
 
 
 #: The step API's FP32 tolerance (``_evals_close``): ``test_cache.py``'s bound on a head, absolute, on
-#: an evaluation's move, WDL and categorical logits and on its submit logit, error and moves-left
-#: against a reference's - two summation orders of one function. Measured over every file that
+#: an evaluation's move, WDL and categorical logits, its flat-form per-board logits (since 2026-11-29),
+#: and its submit logit, error and moves-left against a reference's - two summation orders of one
+#: function. Measured over every file that
 #: calls the helper (2026-11-29; CPU, torch 2.13.0, 12 threads; ``docs/MEASUREMENTS.md``), the largest:
 #: the logits 1.61e-6 (``test_cached_tree_form.py``; 1.49e-6 here, 1.43e-6 in ``test_phase_form.py``,
 #: 9.5e-7 in ``test_piece_centric_engine.py``), the scalars 1.35e-6 (here) - so the bound sits 12x
@@ -297,26 +300,106 @@ def _leaf_key(state) -> bytes:
 EVALS_ATOL = HEAD_ATOL
 
 #: What ``_evals_close`` compared, the largest by calling test file (as ``test_cache.MET["close"]``;
-#: printed at this module's end under ``-s``): the logits, and the three scalars.
+#: printed at this module's end under ``-s``): the logits, the three scalars, and the per-board logits
+#: (``"board_logits"``, where an evaluation gave them).
 EVALS_MET: dict[str, dict[str, float]] = {}
 
 
 def _evals_close(a, b, what) -> float:
-    """Two evaluations of the step API within ``EVALS_ATOL``; returns the logits' largest difference."""
+    """Two evaluations of the step API within ``EVALS_ATOL``: the move, WDL and categorical logits and
+    the flat form's per-board logits (``board_logits``; given on both sides or on neither), every entry
+    finite on both sides - a NaN fails (numpy's ``assert_allclose``, used here until 2026-11-29,
+    passes two NaNs in one place) - and the submit logit, error and moves-left, NaN ("none given")
+    on both sides or on neither. Returns the move, WDL and categorical logits' largest difference."""
     caller = os.environ.get("PYTEST_CURRENT_TEST", "").split("::", 1)[0]
     met = EVALS_MET.setdefault(caller, {"logits": 0.0, "scalars": 0.0})
-    gap = 0.0
-    for name in ("policy_logits", "wdl_logits", "value_logits"):
-        x, y = np.asarray(getattr(a, name)), np.asarray(getattr(b, name))
-        np.testing.assert_allclose(x, y, atol=EVALS_ATOL, rtol=0, err_msg=f"{what} {name}")
-        gap = max(gap, float(np.abs(x - y).max()) if x.size else 0.0)
+
+    def arrays(name: str) -> float | None:
+        x, y = getattr(a, name), getattr(b, name)
+        if x is None or y is None:
+            assert x is None and y is None, (what, name, "given on one side only")
+            return None
+        x, y = np.asarray(x), np.asarray(y)
+        assert x.shape == y.shape, (what, name, x.shape, y.shape)
+        assert np.isfinite(x).all() and np.isfinite(y).all(), (what, name, "not finite")
+        d = float(np.abs(x - y).max()) if x.size else 0.0
+        assert d <= EVALS_ATOL, (what, name, d)
+        return d
+
+    gap = max(arrays(name) or 0.0 for name in ("policy_logits", "wdl_logits", "value_logits"))
     met["logits"] = max(met["logits"], gap)
+    boards = arrays("board_logits")
+    if boards is not None:
+        met["board_logits"] = max(met.get("board_logits", 0.0), boards)
     for name in ("submit_logit", "error", "moves_left"):
         x, y = float(getattr(a, name)), float(getattr(b, name))
         assert np.isnan(x) == np.isnan(y) and (np.isnan(x) or abs(x - y) <= EVALS_ATOL), (what, name, x, y)
         if not np.isnan(x):
             met["scalars"] = max(met["scalars"], abs(x - y))
     return gap
+
+
+def _evaluation(**changes) -> Evaluation:
+    """An evaluation with every value ``_evals_close`` compares given (a hand-made one: three moves,
+    three boards), with ``changes``."""
+    f32 = np.float32
+    ev = Evaluation(
+        policy_logits=np.array([0.5, -1.25, 2.0], dtype=f32),
+        wdl_logits=np.array([0.25, -0.5, 1.0], dtype=f32),
+        value_logits=np.linspace(-1.0, 1.0, 51, dtype=f32),
+        submit_logit=0.75,
+        error=0.125,
+        moves_left=12.0,
+        board_logits=np.array([0.1, -0.4, 1.2], dtype=f32),
+    )
+    return replace(ev, **changes)
+
+
+def _moved_evaluation(ev: Evaluation, name: str, delta: float) -> Evaluation:
+    value = getattr(ev, name)
+    if isinstance(value, np.ndarray):
+        value = value.copy()
+        value[0] += delta
+        return replace(ev, **{name: value})
+    return replace(ev, **{name: value + delta})
+
+
+EVALS_COMPARED = ("policy_logits", "wdl_logits", "value_logits", "board_logits", "submit_logit", "error", "moves_left")
+
+
+@pytest.mark.parametrize("name", EVALS_COMPARED)
+def test_evals_close_fails_what_its_bound_excludes(name, monkeypatch):
+    """``_evals_close``'s strictness, pinned (the review of 2026-11-29, L-1 and L-6): its bound is
+    absolute, so one value of any array or scalar it compares 5e-5 off fails - as the old helper (1e-4
+    on the logits, ``1e-4 + 1e-5 |reference|`` on the scalars, the per-board logits uncompared) would
+    not - and 1e-6 off passes."""
+    monkeypatch.setattr(sys.modules[__name__], "EVALS_MET", {})  # the moved values are no gap a test met
+    ev = _evaluation()
+    _evals_close(ev, _moved_evaluation(ev, name, 1e-6), "pinned")
+    with pytest.raises(AssertionError, match=f"'{name}'"):
+        _evals_close(ev, _moved_evaluation(ev, name, 5e-5), "pinned")
+
+
+def test_evals_close_fails_a_nan_and_a_missing_side(monkeypatch):
+    """L-6 (the review of 2026-11-29): a NaN in an array fails, on one side or on both in one place
+    (numpy's ``assert_allclose`` passed the latter); per-board logits given on one side only fail; a
+    scalar's NaN - the contract's "none given" - passes on both sides and fails on one."""
+    monkeypatch.setattr(sys.modules[__name__], "EVALS_MET", {})
+    ev = _evaluation()
+    for name in ("policy_logits", "wdl_logits", "value_logits", "board_logits"):
+        nan = _moved_evaluation(ev, name, np.nan)
+        for a, b in ((ev, nan), (nan, ev), (nan, nan)):
+            with pytest.raises(AssertionError, match="not finite"):
+                _evals_close(a, b, "nan")
+    for a, b in ((ev, _evaluation(board_logits=None)), (_evaluation(board_logits=None), ev)):
+        with pytest.raises(AssertionError, match="given on one side only"):
+            _evals_close(a, b, "missing")
+    _evals_close(_evaluation(board_logits=None), _evaluation(board_logits=None), "neither")
+    for name in ("submit_logit", "error", "moves_left"):
+        none = _evaluation(**{name: np.nan})
+        _evals_close(none, none, "none given")
+        with pytest.raises(AssertionError, match=f"'{name}'"):
+            _evals_close(ev, none, "one side")
 
 
 def _evals_identical(a, b) -> bool:

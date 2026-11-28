@@ -5971,6 +5971,16 @@ superseded or made moot says so; nothing is deleted.
       term), now 2e-5, absolute, both sides finite - 2.1e-7 under the test's model seed, 3.6e-7 over
       model seeds 0-7 (a probe; 56x). Every row-1 comparison the review named now runs through the
       two helpers; none of them is left at 1e-4.
+    - **The helpers pinned, and `_evals_close` widened (2026-11-29, the review's L-1 and L-6).** A
+      later edit that loosened either helper would have gone unnoticed (a looser bound cannot fail a
+      correct path): `test_cache.py::test_close_fails_what_its_bounds_exclude` (each of the 18 outputs
+      `_close` compares) and `test_cached_variants.py::test_evals_close_fails_what_its_bound_excludes`
+      (its seven arrays and scalars) move one value by 5e-5 - which must fail - and by 1e-6 - which
+      must pass. `_evals_close` now also compares the flat form's per-board logits (`board_logits`,
+      given on both sides or neither: 5.96e-7 at most over its four callers, 34x), and requires every
+      array finite on both sides (`assert_allclose` had passed two NaNs in one place; a scalar's NaN,
+      the contract's "none given", must still match), tested by
+      `test_evals_close_fails_a_nan_and_a_missing_side`. The callers' other figures unchanged.
     - **Left as they are** (not row 1; each a `torch.allclose` or `np.allclose` with its relative term,
       at 1e-4 on the heads): `tests/net/test_layout.py` lines 362-364 (A8: the six attention
       implementations against dense - implementation agreement, not the cached path against its

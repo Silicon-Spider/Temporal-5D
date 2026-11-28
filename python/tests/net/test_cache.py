@@ -177,6 +177,71 @@ def _gaps(a, b) -> dict[str, float]:
     }
 
 
+# --- the shared helper's own strictness ---------------------------------------------------------------
+
+#: Every output ``_close`` compares (the trunk at ``TRUNK_ATOL``, the rest at ``HEAD_ATOL``).
+CLOSE_OUTPUTS = (
+    "trunk",
+    "value_logits",
+    "wdl_logits",
+    "moves_left_log",
+    "short_term",
+    "value_error",
+    "effort_logits",
+    "board_logits",
+    "submit_raw",
+    "submit_logits",
+    "soft_submit_logits",
+    "optimistic_submit_logits",
+    "policy_logits",
+    "soft_policy_logits",
+    "optimistic_logits",
+    "opp_reply_logits",
+    "square_logits",
+    "leave_logits",
+)
+
+
+@pytest.fixture(scope="module")
+def every_output():
+    """One evaluation with every output ``_close`` compares built and populated: D4's reply head and
+    D9's optimistic policy on, and a legal submit (the present shifted, T5), so that each submit logit
+    is finite."""
+    model = build_model(NetConfig(trunk_dtype="fp32", n_layers=1, opp_reply=True, optimistic_policy=True), seed=0).eval()
+    s = synthetic_state(1, 6, n_timelines=2)
+    s = dataclasses.replace(s, acting_player=1 - s.player_to_move, submit_possible=True, submit_legal=True)
+    out = model(collate([s]), return_trunk=True)
+    assert all(getattr(out, name) is not None for name in CLOSE_OUTPUTS)
+    assert bool(out.opp_move_valid.any()) and bool(torch.isfinite(out.submit_logits).all())
+    return out
+
+
+def _moved(out, name: str, delta: float):
+    """``out`` with one value of ``name`` that ``_close`` compares - a candidate move's, a real square's
+    or board's, a finite submit logit - moved by ``delta``."""
+    x = getattr(out, name).clone().contiguous()
+    masks = {"policy_logits": out.move_valid, "soft_policy_logits": out.move_valid, "optimistic_logits": out.move_valid}
+    masks |= {"opp_reply_logits": out.opp_move_valid, "square_logits": out.square_mask, "leave_logits": out.board_valid}
+    mask = torch.isfinite(x) if name.endswith("submit_logits") else masks.get(name)
+    if mask is None:
+        x.view(-1)[0] += delta
+    else:
+        x[tuple(mask.nonzero()[0])] += delta
+    return dataclasses.replace(out, **{name: x})
+
+
+@pytest.mark.parametrize("name", CLOSE_OUTPUTS)
+def test_close_fails_what_its_bounds_exclude(every_output, name, monkeypatch):
+    """``_close``'s strictness, pinned (the review of 2026-11-29, L-1): its bounds are absolute, so one
+    value of the trunk or of any head 5e-5 off fails - as the old helper (1e-4 on the heads, and
+    ``torch.allclose``'s relative term on every bound) would not, nor a helper loosened back to it -
+    and 1e-6 off passes. Each output it compares, in turn."""
+    monkeypatch.setitem(MET, "close", {})  # the moved values are no gap a test met
+    _close(every_output, _moved(every_output, name, 1e-6))
+    with pytest.raises(AssertionError, match=f"'{name}'"):
+        _close(every_output, _moved(every_output, name, 5e-5))
+
+
 # --- (a) cached = one full pass --------------------------------------------------------------------
 
 

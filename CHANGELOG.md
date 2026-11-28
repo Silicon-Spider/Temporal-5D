@@ -10,6 +10,27 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - The shared FP32 helpers pinned; the step API's helper compares the per-board logits and fails a NaN (tests; the review's L-1, L-6)
+
+The review found nothing that would notice a later edit loosening `test_cache._close` or
+`test_cached_variants._evals_close` (its mutant M1, the relative term put back, passed every test), and
+that `_evals_close` left the flat form's per-board logits uncompared and, through numpy's
+`assert_allclose`, passed two NaNs in one place. `python/tests/net/test_cache.py` gains
+`test_close_fails_what_its_bounds_exclude`: on one evaluation with every compared output built (D4's
+reply head and D9's optimistic policy on, a legal submit), each of the 18 outputs `_close` compares is
+moved by 5e-5 in one value - `_close` must fail, naming it - and by 1e-6 - it must pass.
+`python/tests/engine/test_cached_variants.py` gains the same for `_evals_close` (its seven arrays and
+scalars, on a hand-made evaluation) and a test that a NaN in any array fails on either side or both,
+per-board logits given on one side only fail, and a scalar's NaN (the contract's "none given") passes
+on both sides and fails on one. `_evals_close` now compares `board_logits` at the same 2e-5 and requires
+every array finite. Measured over its four callers, each run whole: the per-board logits 5.96e-7 at most
+(34x); the other figures unchanged. Loosened copies of the helpers - a relative term, the old 1e-4, the
+NaN check removed - fail the new tests (re-made and reverted). No bound loosened; no code under test
+changed.
+
+Spec: section 15.2's rows 1 and 4-7 and its protocol's "tolerances matched to the arithmetic"; D2's
+flat form (the per-board logits). No spec text describes the tests and none is proposed.
+
 ### 2026-11-29 - Section 15.2's row 5: the refresh fork on 3x3, 4x4, 6x6 and 7x7 boards; the module's record of what waits on the engine corrected (tests; the review's M-3)
 
 The review found row 5's board-size shortfall recorded as blocked by the engine when it is test-only
