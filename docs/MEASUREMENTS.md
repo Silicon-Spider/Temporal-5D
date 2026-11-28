@@ -2746,6 +2746,15 @@ under the default readings, a 6-move path, and the refreshed root against the de
 `test_cache.py`'s line above. The other three combinations of readings stay probed at 16 layers (that
 entry) and asserted at 2.
 
+**Row 5 - a refresh fork leaves sibling subtrees unchanged, under the protocol** (C3a;
+`python/tests/net/test_fork_protocol.py`: the five adversarial geometries, both C20 readings, seeds
+0-2). Each seed now runs both parent epochs, the causal and the root-refreshed: 60 forks, where 30
+ran before and the root-refreshed parent on seed 1 alone. Siblings and the parent epoch's entries are
+compared bit for bit; the forked subtree against its two-level reference through `_close` - the
+file's line in row 1's table above (trunk 1.47e-6, heads 1.31e-6, under 2e-5). No refresh fork exists
+on an engine variant: the engine path refuses node refreshes (issue 271), so that part of the row's
+protocol stays open.
+
 **The step API's helper** (`python/tests/engine/test_cached_variants.py`'s `_evals_close`: an
 evaluation's move, WDL and categorical logits and its submit logit, error and moves-left against a
 reference's). It held 1e-4 on the logits and `1e-4 + 1e-5 |reference|` on the scalars; it now holds

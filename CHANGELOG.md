@@ -10,6 +10,21 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Section 15.2's row 5: both parent epochs on every seed of the fork protocol (tests)
+
+`python/tests/net/test_fork_protocol.py` ran the refresh fork under a causal parent epoch on seeds 0
+and 2 and under a root-refreshed one on seed 1 alone (`root_refresh = bool(seed % 2)`; the re-audit's
+finding). Each seed now runs both parents: the original assignment stays non-slow ("parent-by-seed")
+and the other parent of each seed is a `slow` case ("other-parent") - 20 cases and 60 forks, was 10 and
+30, on the five adversarial geometries under both C20 readings. The module docstring now says what the
+row cannot be run on: an engine variant, since the engine's search has no refresh ladder and its
+evaluator refuses node refreshes (issue 271) - a fork exists only in the search-tree fixture, on
+synthetic positions. Measured through the tightened `_close`: trunk 1.47e-6, heads 1.31e-6 against 2e-5
+(MEASUREMENTS' entry). No code under test changed.
+
+Spec: section 15.2's row 5 (C3a) and its protocol ("several seeds", "every variant"); no spec text
+describes the tests and none is proposed.
+
 ### 2026-11-29 - Section 15.2's row 11 on every geometry: the cache under the FP8 projections, and the exact FP8 rounding test; the "grad mode" remark corrected (tests, MEASUREMENTS)
 
 The re-audit found row 11's FP8-projections leg - the clause the 2026-11-15 review added to the row -
