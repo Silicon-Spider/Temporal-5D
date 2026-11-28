@@ -2732,6 +2732,20 @@ them (`test_cache.MET`):
 | `tests/engine/test_cached_variants.py` (row 1 on every engine variant) | 1.91e-6 | 1.91e-6 | 10x / 10x |
 | `tests/engine/test_cached_tree_form.py` (row 7 on real actions) | 1.91e-6 | 1.91e-6 | 10x / 10x |
 | `tests/engine/test_network.py` (row 1 on a real game) | 1.46e-6 | 1.19e-6 | 14x / 17x |
+| `tests/net/test_d8.py` (row 1 with D8's action; heads with the action log-probabilities) | 1.91e-6 | 1.43e-6 | 10x / 14x |
+| `tests/net/test_turn_state.py` (row 1 with A6's counts, through `test_d8.py`'s helper) | 1.61e-6 | 1.43e-6 | 12x / 14x |
+| `tests/net/test_perspective.py` (row 1 under A7) | 1.67e-6 | 1.19e-6 | 12x / 17x |
+| `tests/engine/test_perspective_engine.py` (row 1 under A7, engine positions) | 1.19e-6 | 1.07e-6 | 17x / 19x |
+| `tests/net/test_leave.py` (row 1 with D2's flat head) | 1.31e-6 | 9.5e-7 | 15x / 21x |
+
+The last five rows came with the review's fix round (2026-11-29, M-1; BUILD_LOG issue 279): those files
+compared through two copies of the old helper (`test_d8.py`'s and `test_perspective.py`'s: 1e-4 on the
+heads with the relative term, a subset of the heads) and now through the shared one, `test_d8.py`'s
+adding D8's action log-probabilities at the same 2e-5. Measured first under the old helpers by a
+recorder of every output, nothing asserted, and again on the final code, each file whole: the same
+figures (12 threads; the five files in one session, 269 tests, 181 s). `test_leave.py`'s step-API leave
+logits, now 2e-5 absolute (were `np.allclose` at 1e-4): 2.1e-7 under the test's model seed, 3.6e-7 over
+model seeds 0-7 (a probe), 56x.
 
 The largest trunk gap is `test_cache.py`'s own, at 16 layers - the figure of the entry "Section 15.2's
 network rows on the finished v1" (3.34e-6), now met by a test; the largest head gap is

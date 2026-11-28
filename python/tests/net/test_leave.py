@@ -12,7 +12,8 @@ import torch
 from t5d.net import NetConfig, build_model, collate, mirror, synthetic_state
 from t5d.net.heads import board_mean_pool
 from t5d.net.state import TOKEN_BOARD_REGISTER, mirror_tokens
-from tests.net.test_perspective import _acting, _close, _outputs, _pair, assert_mirrored, tie
+from tests.net.test_cache import HEAD_ATOL, _close
+from tests.net.test_perspective import _acting, _outputs, _pair, assert_mirrored, tie
 
 
 def _small(**kw) -> NetConfig:
@@ -88,7 +89,10 @@ def test_the_mirror_with_the_register_pool(construction):
 @pytest.mark.parametrize("pool", ["squares", "registers"])
 def test_the_cached_path_gives_the_dense_leave_logits(pool):
     """The cached path's heads are the network's own (``T5DNet.heads``), so a cached evaluation's
-    leave logits are the dense pass's - checked on a block-causal network against its dense pass."""
+    leave logits are the dense pass's - checked on a block-causal network against its dense pass,
+    every output (the leave logits of every real board among them) within ``test_cache.py``'s FP32
+    bounds (its ``_close``; until 2026-11-29 the leave logits at 1e-4 with ``torch.allclose``'s
+    relative term: BUILD_LOG issue 279)."""
     from t5d.net.cache import CacheConfig, CachedEvaluator, reference_output
 
     cfg = _small(leave_pool=pool, attn_scope="block_causal")
@@ -98,13 +102,14 @@ def test_the_cached_path_gives_the_dense_leave_logits(pool):
         got = cached.evaluate(state, cached.root_epoch(state))
         want = reference_output(model, state, history_from=state)
         _close(got, want)
-        assert torch.allclose(got.leave_logits[got.board_valid], want.leave_logits[want.board_valid], atol=1e-4)
 
 
 def test_the_cached_evaluator_delivers_the_dense_leave_logits():
     """``CachedNetworkEvaluator`` hands the engine the leave logits as ``NetworkEvaluator`` does
     (``Evaluation.board_logits``, one per board, the input's order): the dense evaluator's, to the
-    cached path's tolerance."""
+    cached path's tolerance - ``test_cache.py``'s head bound, 2e-5 on the largest difference,
+    absolute (1e-4 with ``np.allclose``'s relative term until 2026-11-29; measured 2026-11-29 at
+    2.1e-7 under the test's model seed and 3.6e-7 over seeds 0-7: 56x)."""
     import numpy as np
 
     from t5d.engine.evaluator import CachedNetworkEvaluator, Leaf, NetworkEvaluator, check_evaluation
@@ -117,7 +122,9 @@ def test_the_cached_evaluator_delivers_the_dense_leave_logits():
         got = ev([st])[0]
         want = NetworkEvaluator(model)([st])[0]
         assert got.board_logits is not None and got.board_logits.shape == (st.n_boards,)
-        assert np.isfinite(got.board_logits).all() and np.allclose(got.board_logits, want.board_logits, atol=1e-4)
+        assert want.board_logits.shape == got.board_logits.shape
+        assert np.isfinite(got.board_logits).all() and np.isfinite(want.board_logits).all()
+        assert float(np.abs(got.board_logits - want.board_logits).max()) <= HEAD_ATOL
         check_evaluation(Leaf(i, st), got, 51)
 
 

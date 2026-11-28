@@ -10,6 +10,28 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Section 15.2's row 1: the two copies of the old cached-path helper moved to the shared one (tests; the review's M-1)
+
+The review of the seven-row extension found row 1's cached-against-reference comparisons held at
+2e-5 only through `test_cache.py`'s `_close`: two copies of the old helper - `torch.allclose` with its
+relative term, 1e-4 on the heads, a subset of the heads - stayed in `python/tests/net/test_d8.py` and
+`python/tests/net/test_perspective.py`, and three more files called them (`test_turn_state.py`,
+`tests/engine/test_perspective_engine.py`, `test_leave.py`). Measured first with the old helpers in
+place (every output recorded, nothing asserted), then changed: `test_perspective.py`'s copy is gone and
+its callers import `test_cache._close` (absolute, 2e-5 on the trunk and on every head); `test_d8.py`'s
+`_close` calls it and keeps what its copy compared beyond it, D8's action log-probabilities on the same
+legal actions, at the same 2e-5. In `test_leave.py` the cached leave logits' separate 1e-4 check is
+dropped (`_close` compares them at 2e-5), and the step API's leave logits (`CachedNetworkEvaluator`
+against `NetworkEvaluator`, `np.allclose` at 1e-4) are held to 2e-5, absolute, both sides finite.
+Largest gaps, each file run whole: trunk 1.91e-6 and heads 1.43e-6 (`test_d8.py`) - 10x and 14x under
+the bounds; the step API's leave logits 2.1e-7 (56x over seeds 0-7). Issue 279 lists every caller with
+its gap and margin; MEASUREMENTS' row-1 table gains the five files. No bound loosened; no code under test
+changed.
+
+Spec: section 15.2's row 1 (C2, C17, C19-C21) and its protocol's "tolerances matched to the
+arithmetic"; register A6, A7, D2 and D8 (the comparisons' subjects). No spec text describes the tests
+and none is proposed.
+
 ### 2026-11-29 - Section 15.2's row 16: a jump between two present boards, a rewinding branch and a J6 twin as constructed turns (tests; build log)
 
 The row's words are "on constructed turns with travel"; three of the travel cases were met by random

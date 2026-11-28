@@ -5943,15 +5943,40 @@ superseded or made moot says so; nothing is deleted.
 
       The narrowest margins: `_close`'s trunk 6.0x (`test_cache.py`, at 16 layers) and heads 8.4x
       (`test_turn_refresh.py`); `_evals_close` 12x. No gap is within 10% of a bound.
-    - **Left as they are** (their own comparisons, not these helpers; each a `torch.allclose` or
-      `np.allclose` with its relative term, at 1e-4 on the heads): `tests/net/test_d8.py`'s `_close`
-      (the cached path against the full pass with D8's action: the trunk at 2e-5, the value, policy and
-      submit readout, the action log-probabilities; two call sites), `tests/net/test_perspective.py`'s
-      `_close` (the cached path under A7: the trunk at 2e-5, the value heads, policy, per-board and
-      leave logits; four call sites), `tests/net/test_layout.py` lines 362-364 (A8: the six attention
-      implementations against dense - implementation agreement, not row 1), and
-      `tests/engine/test_piece_centric_engine.py`'s batched-against-alone policy check, line 184 (A5;
-      issue 277's drift). Not measured here; each could take the same treatment.
+    - **The two copies, moved to the shared helper (2026-11-29, the review's fix round, M-1).** The
+      "left as they are" list, as first written, kept two copies of the old helper at 1e-4 with the
+      relative term - `tests/net/test_d8.py`'s `_close` and `tests/net/test_perspective.py`'s - and
+      undercounted their callers: three more files import them, each a row-1 comparison of the cached
+      path against its reference, so row 1 was held at 2e-5 only through `test_cache.py`'s helper. Every one now
+      compares through `test_cache._close` (absolute, 2e-5 on the trunk and on every head):
+      `test_perspective.py`'s copy is gone and its callers import the shared helper; `test_d8.py`'s
+      `_close` calls it and adds what the copy compared beyond it - the action log-probabilities (D8's
+      one distribution over the moves and submit), at the same 2e-5 on the same legal actions. Measured
+      first with the old helpers in place (a recorder of every output the shared helper compares, plus
+      the log-probabilities, nothing asserted; the stop rule met by none), then on the final code - each
+      file run whole, the same figures both times (`test_cache.MET`; 12 threads):
+
+      | File (calls; what) | Trunk / heads | Margins under 2e-5 |
+      |---|---|---|
+      | `tests/net/test_d8.py` (2; D8's action) | 1.91e-6 / 1.43e-6 | 10x / 14x |
+      | `tests/net/test_turn_state.py` (4, through `test_d8._close`; A6's counts) | 1.61e-6 / 1.43e-6 | 12x / 14x |
+      | `tests/net/test_perspective.py` (4; A7) | 1.67e-6 / 1.19e-6 | 12x / 17x |
+      | `tests/engine/test_perspective_engine.py` (1; A7 on engine positions) | 1.19e-6 / 1.07e-6 | 17x / 19x |
+      | `tests/net/test_leave.py` (1; D2's flat head) | 1.31e-6 / 9.5e-7 | 15x / 21x |
+
+      The two D8 files' heads include the action log-probabilities (1.43e-6 at most). Two more
+      comparisons in `test_leave.py` went with them: its cached leave logits at 1e-4 beside `_close`
+      (dropped: `_close` compares them at 2e-5), and the step API's leave logits
+      (`CachedNetworkEvaluator` against `NetworkEvaluator`, `np.allclose` at 1e-4 with its relative
+      term), now 2e-5, absolute, both sides finite - 2.1e-7 under the test's model seed, 3.6e-7 over
+      model seeds 0-7 (a probe; 56x). Every row-1 comparison the review named now runs through the
+      two helpers; none of them is left at 1e-4.
+    - **Left as they are** (not row 1; each a `torch.allclose` or `np.allclose` with its relative term,
+      at 1e-4 on the heads): `tests/net/test_layout.py` lines 362-364 (A8: the six attention
+      implementations against dense - implementation agreement, not the cached path against its
+      reference), and `tests/engine/test_piece_centric_engine.py`'s batched-against-alone policy check,
+      line 184 (A5; issue 277's drift - row 21's comparison on the piece-centric forward, at the
+      evaluator). Not measured here; each could take the same treatment.
     - **Not measured here:** the same gaps on Linux, where FP32 summation orders differ. The bounds
       were sized on the development machine with 6x or more to spare; CI's first run on the merged tree
       is the check.
