@@ -2616,6 +2616,43 @@ each two turns in - and the synthetic leg on constructions of its own (4x4, 6x6 
 the engine leg ran ten of the sixteen variants (21 positions) under one model seed, and the
 constructions one seed.
 
+**Row 21 - a position in a padded batch against the same position alone** (G9;
+`python/tests/net/test_invariance.py`). Two batches a seed: many timelines (18 boards), 3 boards,
+duplicated boards (14) and a 5x5 board (14); deep travel (16), 1 board, standard (14), an even start
+(14) and 2 boards - `test_cache.py`'s geometries, every member compared on its trunk output over its own
+tokens and on every head. The dense scope, the v1 as shipped but for the depth. Model seeds 0-9 at 2
+layers (the test's: 0-2) and 0-2 at 16 (the test's: 0), each on batches of its own.
+
+| Quantity | 2 layers | 16 layers | Bound | Margin over both depths |
+|---|---|---|---|---|
+| FP32: any head | 1.91e-6 | 2.15e-6 | 1e-5 (the row's, unchanged) | 4.7x |
+| FP32: trunk | 2.26e-6 | 2.38e-6 | 2e-5 (new) | 8.4x |
+| BF16: trunk RMS | 1.66e-3 | 2.09e-3 | 1.2e-2 (new) | 5.7x |
+| BF16: trunk | 1.32e-2 | 1.12e-2 | 8e-2 (new) | 6.1x |
+| BF16: value logits | 9.08e-4 | 1.41e-3 | 8e-3 (new) | 5.7x |
+| BF16: policy logits | 7.26e-3 | 8.69e-3 | 5e-2 (new) | 5.8x |
+| BF16: any head | 9.64e-3 | 1.10e-2 | 6e-2 (new) | 5.5x |
+| The mutant, either precision: padding tokens as keys - the smallest over the seeds of its largest gap: trunk RMS / trunk / value / policy / any head | 0.29 / 1.31 / 0.69 / 0.40 / 0.72 | 0.40 / 1.79 / 0.74 / 0.46 / 0.93 | - | 7.9x to 86x the BF16 bounds |
+
+The tests' own cases (seeds 0-2 at 2 layers, seed 0 at 16), as their run recorded them
+(`PADDED_MET`): FP32 any head 1.43e-6 / 1.55e-6, trunk 2.26e-6 / 2.38e-6; BF16 trunk RMS 1.66e-3 /
+2.09e-3, trunk 1.32e-2 / 1.12e-2, value 7.69e-4 / 1.17e-3, policy 6.90e-3 / 7.93e-3, any head 9.64e-3 /
+8.55e-3. The comparison had no
+BF16 bound before: the five were set by the protocol, 5.5x to 6.1x above the largest gap over these
+seeds, batches and depths. Beside them, the BF16 cache against the live BF16 pass (the entry "Section
+15.2's network rows on the finished v1"): trunk RMS 1.64e-3 / 1.96e-3, trunk 1.42e-2 / 1.20e-2, value
+6.95e-4 / 1.44e-3, policy 7.85e-3 / 9.73e-3 at 2 / 16 layers. A padded batch moves a BF16 evaluation
+as far as the cache does, and no further: both are two summation orders of one function, each matmul's
+result then rounded to BF16. The FP32 row holds to tolerance, not bit for bit (issues 262, 277, 723:
+unchanged).
+
+On real positions (`python/tests/engine/test_network.py`: one batch of nine - 3x3, 4x4, 5x5 and 8x8
+boards, 1 to 20 boards a position; FP32, 2 layers): the policy and value logits within 1.13e-6 of the
+position alone under the test's model seed (5) and 1.91e-6 over model seeds 0-7 (no head further). The
+test's bound went from 1e-4 with `torch.allclose`'s relative term to 1e-5, absolute: 5.2x. At the
+evaluator's level (`python/tests/engine/test_pool.py`) the row's test runs a third model seed; its gaps
+over seeds 0-3 are in "G12's merged forwards against a position alone" (at most 1.0e-6 against 1e-5).
+
 **Row 1 (and rows 4 to 7 through the shared helper) - the cached path against its reference, FP32**
 (`python/tests/net/test_cache.py`'s `_close`: every output of two evaluations). The helper asserted
 more loosely than its numbers said - `torch.allclose`, whose default relative term adds 1e-5 of each

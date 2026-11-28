@@ -67,7 +67,19 @@ def test_f1_runs_on_real_positions(model_default, mixed_positions):
         assert torch.allclose(probs.sum(), torch.tensor(1.0), atol=1e-5)
 
 
+#: Section 15.2's padded-batch row on real positions, FP32: the row's tolerance everywhere
+#: (``tests/net/test_invariance.py``'s ``ATOL``, ``tests/engine/test_pool.py``'s), an absolute
+#: bound on the largest difference - 1e-4 until 2026-11-28. Measured on the test's batch (2026-11-28;
+#: CPU, torch 2.13.0, 12 threads): the policy and value logits differ from the position alone by at
+#: most 1.1e-6 under the test's model seed and 1.9e-6 over model seeds 0-7, so the bound sits 5.2x
+#: above the largest (and no head of any of them moves further: 1.9e-6).
+BATCH_ATOL = 1e-5
+
+
 def test_a_small_network_batches_mixed_real_positions(mixed_positions):
+    """One padded batch of nine real positions - 3x3, 4x4, 5x5 and 8x8 boards, from one board to twenty -
+    covers each position's moves exactly, and each position's evaluation in it is its evaluation
+    alone (section 15.2's padded-batch row) within ``BATCH_ATOL``."""
     model = build_model(NetConfig(trunk_dtype="fp32", n_layers=2), seed=5).eval()
     batch = collate([p.state for p in mixed_positions])
     out = model(batch)
@@ -75,8 +87,11 @@ def test_a_small_network_batches_mixed_real_positions(mixed_positions):
     for i, pos in enumerate(mixed_positions):  # a position's evaluation does not depend on its batch
         alone = model(collate([pos.state]))
         m = pos.move_count
-        assert torch.allclose(out.policy_logits[i, :m], alone.policy_logits[0, :m], atol=1e-4)
-        assert torch.allclose(out.value_logits[i], alone.value_logits[0], atol=1e-4)
+        gaps = {
+            "policy": float((out.policy_logits[i, :m] - alone.policy_logits[0, :m]).abs().max()) if m else 0.0,
+            "value": float((out.value_logits[i] - alone.value_logits[0]).abs().max()),
+        }
+        assert all(g <= BATCH_ATOL for g in gaps.values()), (i, gaps)
 
 
 def test_every_switch_on_real_positions(mixed_positions):

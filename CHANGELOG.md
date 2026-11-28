@@ -10,6 +10,30 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Section 15.2's padded-batch row under its protocol: BF16, the adversarial geometries, three seeds, 16 layers (tests)
+
+The re-audit found the row (a position evaluated in a padded batch = the same position evaluated
+alone, G9) short on precision - no BF16 comparison, and BF16 is the shipped trunk - on geometries and
+on seeds. `python/tests/net/test_invariance.py`: `test_a_padded_batch_evaluates_each_position_as_alone`
+runs FP32 and BF16 under model seeds 0-2 at the v1's width (2 layers) on two batches a seed that mix 1
+to 18 boards and 5x5 with 8x8 boards and hold many timelines, duplicated boards and deep travel; every
+member is compared on its trunk output and on every head, and a mutant batch whose padding tokens are
+keys must fall outside the bounds. `..._at_full_depth` (slow) does the same at F1's 16 layers, FP32 and
+BF16. The FP32 bounds are the row's 1e-5 on the heads (measured at most 2.15e-6, 4.7x) and
+`test_cache.py`'s 2e-5 on the trunk (2.38e-6, 8.4x). The BF16 bounds are new - the comparison had none -
+and set by the protocol 5.5x to 6.1x above the largest gap measured over ten seeds at 2 layers and three
+at 16: trunk RMS 1.2e-2, trunk 8e-2, value 8e-3, policy 5e-2, any head 6e-2. The gaps are the size of
+the BF16 cache's distance from the live BF16 pass; the mutant misses by 7.9x to 86x the bounds.
+`python/tests/engine/test_network.py`: the batch of nine real positions is held to 1e-5, absolute (1e-4
+with `torch.allclose`'s relative term before; measured at most 1.9e-6 over eight model seeds, 5.2x).
+`python/tests/engine/test_pool.py`: the row's test at the evaluator's level runs a third model seed. The
+row still holds to tolerance, not bit for bit (issues 262, 277, 723: not re-opened), and A5's side is
+left with issue 277. MEASUREMENTS' entry has the figures. No code under test changed.
+
+Spec: section 15.2's padded-batch row (G9) and its protocol ("tolerance matched to the arithmetic");
+no spec text describes the tests and none is proposed: issue 723, with edit 406, already proposes that
+the row state its tolerance, and the figures it would state are in MEASUREMENTS.
+
 ### 2026-11-29 - Section 15.2's row 1: the cached path's FP32 tolerances made what they say, the heads' tightened to 2e-5, 16 layers on every geometry (tests; issue 279)
 
 `python/tests/net/test_cache.py`'s `_close` - the comparison of every output of a cached evaluation

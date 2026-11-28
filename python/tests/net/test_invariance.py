@@ -7,7 +7,14 @@
   board on timeline and time; global registers are position-free - B8, M20) - and
   B15's displacement bias (the v1 default), which sees only displacements, and B17's
   key-side Shaw term (behind its flag), which dots the unrotated query with its pair's class.
-* A position's outputs do not depend on what else is in its batch.
+* A position's outputs do not depend on what else is in its batch - section 15.2's row "a position
+  evaluated in a padded batch = the same position evaluated alone" (G9) at the network's level,
+  under the row's protocol: batches that mix sizes and board sizes and hold the adversarial
+  constructions (duplicated boards, deep travel, many timelines), three seeds, in FP32 and in BF16,
+  the shipped trunk, each at a tolerance matched to its arithmetic (``PADDED_BOUNDS``); and at
+  F1's 16 layers (slow). The row holds to tolerance, not bit for bit: a forward's last bits move
+  with the batch's size and padding (BUILD_LOG issues 262, 277, 723). At the evaluator's level, with
+  the planner's buckets: ``tests/engine/test_pool.py``.
 
 Each holds for either acting player (register A7 reads the input from the acting player's side:
 the other acting player mirrors the ranks and negates the timelines - ``test_perspective.py``).
@@ -15,11 +22,14 @@ the other acting player mirrors the ranks and negates the timelines - ``test_per
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 import torch
 
 from t5d.net import NetConfig, build_model, collate, permute_boards, synthetic_state, translate
+from tests.net.test_cache import GEOMETRIES, TRUNK_ATOL
 from tests.net.test_d8 import shifted
 
 FLAG_SETS = {
@@ -116,3 +126,133 @@ def test_batch_composition_does_not_matter(model_fp32):
     assert torch.allclose(alone.board_logits[0], together.board_logits[1, :3], atol=ATOL)
     nb = 3 * 66
     assert torch.allclose(alone.square_logits[0, :nb], together.square_logits[1, :nb], atol=ATOL)
+
+
+# --- section 15.2's padded-batch row under its protocol (G9) --------------------------------------------
+
+#: The row's batches: ``test_cache.py``'s geometries - section 15.2's adversarial constructions
+#: (duplicated boards, deep travel, many timelines) among them - beside positions of one to three
+#: boards (an int: that many boards), so that each batch pads all its members but the longest, on
+#: two board sizes. (The register arm is left out: a batch shares its register counts.)
+PADDED_BATCHES = (
+    ("many_timelines", 3, "duplicated", "small_board"),
+    ("deep_travel", 1, "standard", "even_start", 2),
+)
+
+#: The row's tolerances by the trunk's precision: bounds on the largest difference between a position
+#: in a padded batch and the same position alone - of the trunk output over the position's own
+#: tokens ("trunk_max"; "trunk_rms" its RMS), of the value and policy logits, and of any head
+#: ("heads": those two and every other). Matched to the arithmetic, from the gaps measured on
+#: ``PADDED_BATCHES`` (2026-11-28; CPU, torch 2.13.0, 12 threads; model seeds 0-9 at 2 layers and 0-2
+#: at 16, the tests' seeds among them; ``docs/MEASUREMENTS.md``), the largest at 2 / 16 layers:
+#:
+#: * FP32 - two summation orders of one function: any head 1.9e-6 / 2.1e-6, the trunk 2.3e-6 / 2.4e-6.
+#:   The heads at this file's ``ATOL``, the row's tolerance everywhere (``tests/engine/test_pool.py``),
+#:   4.7x the largest; the trunk at ``test_cache.py``'s FP32 bound, 8.4x.
+#: * BF16 - the same two orders, each matmul's result rounded to BF16's 8-bit significand: trunk RMS 1.7e-3 /
+#:   2.1e-3, max 1.3e-2 / 1.1e-2, value 9.1e-4 / 1.4e-3, policy 7.3e-3 / 8.7e-3, any head 9.6e-3 /
+#:   1.1e-2 - the size of the BF16 cache's distance from the live BF16 pass (``test_cache.py``: RMS
+#:   2.0e-3, max 1.4e-2, value 1.4e-3, policy 9.7e-3). The comparison had no BF16 bound before
+#:   2026-11-28; each is set 5.5x to 6.1x above the largest gap over both depths.
+#:
+#: The mutant the test makes - padding tokens as keys - misses by at least trunk RMS 0.29, max 1.3,
+#: value 0.69, policy 0.40, any head 0.72 (either precision, either depth): 7.9x to 86x the BF16
+#: bounds, over 60,000x FP32's.
+PADDED_BOUNDS = {
+    "fp32": {"trunk_max": TRUNK_ATOL, "heads": ATOL},
+    "bf16": {"trunk_rms": 1.2e-2, "trunk_max": 8e-2, "value": 8e-3, "policy": 5e-2, "heads": 6e-2},
+}
+#: The largest gaps the row's tests met, by precision and depth (printed at the module's end under ``-s``).
+PADDED_MET: dict[str, dict[str, float]] = {}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _report_padded_gaps():
+    yield
+    for case, met in PADDED_MET.items():
+        print(f"\na padded batch against the position alone, {case}: " + ", ".join(f"{k} {v:.2e}" for k, v in met.items()))
+
+
+def _padded_states(seed: int) -> list[list]:
+    """``PADDED_BATCHES``' positions for one seed, each a draw of its own."""
+    batches = []
+    for b, members in enumerate(PADDED_BATCHES):
+        states = []
+        for i, what in enumerate(members):
+            spec = dict(n=what, kw={}) if isinstance(what, int) else GEOMETRIES[what]
+            states.append(synthetic_state(7000 + 100 * seed + 10 * b + i, spec["n"], **spec["kw"]))
+        batches.append(states)
+    return batches
+
+
+def _alone_gaps(alone, together, i: int, state, batch) -> dict[str, float]:
+    """How far position ``i`` of a padded batch is from the same position alone (``PADDED_BOUNDS``'
+    figures): its own tokens are the batch's first ``n_body`` and, past the padding, the global
+    registers; its moves and boards the first of their rows."""
+    nb, m, n = state.layout.n_body, state.moves.shape[0], state.n_boards
+    own = torch.cat([torch.arange(nb), batch.body_len + torch.arange(batch.global_regs)])
+
+    def gap(x, y) -> float:
+        assert x.shape == y.shape, (tuple(x.shape), tuple(y.shape))
+        return float((x - y).abs().max()) if x.numel() else 0.0
+
+    d = alone.trunk[0] - together.trunk[i, own]
+    out = {"trunk_rms": float(d.pow(2).mean().sqrt()), "trunk_max": float(d.abs().max())}
+    out["value"] = gap(alone.value_logits[0], together.value_logits[i])
+    out["policy"] = gap(alone.policy_logits[0], together.policy_logits[i, :m])
+    heads = [out["value"], out["policy"]]
+    for name in ("wdl_logits", "short_term", "value_error", "moves_left_log", "effort_logits", "submit_raw"):
+        heads.append(gap(getattr(alone, name)[0], getattr(together, name)[i]))
+    heads.append(gap(alone.soft_policy_logits[0], together.soft_policy_logits[i, :m]))
+    heads.append(gap(alone.board_logits[0], together.board_logits[i, :n]))
+    heads.append(gap(alone.leave_logits[0], together.leave_logits[i, :n]))
+    sq = alone.square_mask[0]
+    heads.append(gap(alone.square_logits[0][sq], together.square_logits[i, own][sq]))
+    out["heads"] = float(np.max(heads))  # numpy's max: a NaN stays a NaN, and fails every bound
+    return out
+
+
+def _check_padded(model, states, batch, bounds: dict[str, float], met: dict[str, float] | None = None) -> None:
+    """Every position of ``batch`` against the same position alone, within ``bounds``."""
+    together = model(batch, return_trunk=True)
+    for i, state in enumerate(states):
+        g = _alone_gaps(model(collate([state]), return_trunk=True), together, i, state, batch)
+        if met is not None:
+            met.update({k: max(met.get(k, 0.0), v) for k, v in g.items()})
+        over = {k: (g[k], bound) for k, bound in bounds.items() if not g[k] <= bound}
+        assert not over, (i, state.n_boards, over)
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize("dtype", ["fp32", "bf16"])
+def test_a_padded_batch_evaluates_each_position_as_alone(dtype, seed):
+    """Section 15.2: "A position evaluated in a padded batch = the same position evaluated alone |
+    Padding and bucketing are invisible | G9", under the row's protocol - random weights at the v1's
+    width (2 layers), three seeds, batches that mix 1 to 18 boards and 5x5 with 8x8 boards and hold
+    the adversarial constructions (``PADDED_BATCHES``), every member compared (the longest, which
+    has no padding of its own, too) on its trunk output and every head, in FP32 and in BF16 - the
+    shipped trunk - within ``PADDED_BOUNDS``. And the comparison sees padding: a batch whose
+    padding tokens are keys (a mutant - every token marked valid) is outside the bounds."""
+    model = build_model(NetConfig(trunk_dtype=dtype, n_layers=2), seed=seed).eval()
+    met = PADDED_MET.setdefault(f"{dtype}, 2 layers", {})
+    batches = _padded_states(seed)
+    for states in batches:
+        batch = collate(states)
+        sizes = sorted(s.n_tokens for s in states)
+        assert sizes[-2] < sizes[-1] and len(set(sizes)) >= 3, "one longest member, every other padded, by several amounts"
+        _check_padded(model, states, batch, PADDED_BOUNDS[dtype], met)
+    assert {(s.width, s.height) for s in batches[0]} == {(8, 8), (5, 5)}
+    batch = collate(batches[0])
+    with pytest.raises(AssertionError):
+        _check_padded(model, batches[0], replace(batch, valid=torch.ones_like(batch.valid)), PADDED_BOUNDS[dtype])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("dtype", ["fp32", "bf16"])
+def test_a_padded_batch_evaluates_each_position_as_alone_at_full_depth(dtype, request):
+    """The same row at F1's 16 layers, on batches of their own: the network exactly as shipped (BF16
+    trunk, ``model_default``) and its FP32 twin (seed 0 both), at the 2-layer test's bounds."""
+    model = request.getfixturevalue("model_default" if dtype == "bf16" else "model_fp32")
+    met = PADDED_MET.setdefault(f"{dtype}, 16 layers", {})
+    for states in _padded_states(3):
+        _check_padded(model, states, collate(states), PADDED_BOUNDS[dtype], met)
