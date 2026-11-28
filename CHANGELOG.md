@@ -10,6 +10,26 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Section 15.2's row 15: a second game seed for every arm, and games that differ in kind (tests)
+
+The re-audit found the row (targets re-derived from stored records = the targets written at
+generation, I15) on Standard and Two Timelines alone, one game seed an arm.
+`python/tests/train/test_targets.py`: `GAMES` gains a second seed for each of the four arms and four
+games chosen to differ in kind - a 4x4 board (Very Small - Open, the ply split), a turn-zero board
+(Standard - Turn Zero, the tree form), fairy pieces on two 5x5 timelines (Misc - Timeline Strategos'
+unicorns, the flat form), and a game seeded from a stored position whose second timeline was made by
+travel (I22's seeded starts, the branching record after four actions). 36 cases, was 12: every game
+under each of the three target configurations, the added games non-slow under the default one and
+`slow` under the other two; each added game asserts it is the kind it was chosen for.
+`python/tests/train/test_completed_q_arm.py`: the arm's re-derivation test runs ten of the games (was
+three); PCR's mix of full and cheap searches stays asserted on the three it ran before. Every target
+array is compared bit for bit, as before. On this machine the games hold up to 16 timelines, 35 boards
+and 14 branching moves (MEASUREMENTS' entry has each game's; an observation, not asserted). No code
+under test changed.
+
+Spec: section 15.2's row 15 (I15) and its protocol ("several seeds", "every variant"); no spec text
+describes the tests and none is proposed.
+
 ### 2026-11-29 - Section 15.2's row 5: both parent epochs on every seed of the fork protocol (tests)
 
 `python/tests/net/test_fork_protocol.py` ran the refresh fork under a causal parent epoch on seeds 0

@@ -18,9 +18,11 @@ from t5d.engine.evaluator import NetworkEvaluator
 from t5d.engine.netplay import SMALL
 from t5d.net import NetConfig, build_model, synthetic_states
 from t5d.net.heads import effort_bin as torch_effort_bin
+from t5d.net.state import PIECE_IDS
 from t5d.train.losses import compute_losses
 from t5d.train.records import Children, DecisionRecord, GameRecord, read_game, write_game
-from t5d.train.selfplay import GeneratorConfig, PCRConfig, generate_game, replay_positions
+from t5d.train.seeded import StoredPosition
+from t5d.train.selfplay import GeneratorConfig, PCRConfig, SeededStartConfig, generate_game, replay_positions
 from t5d.train.targets import (
     PROOF_CHANNEL_SIGNED_OFF,
     TARGET_SOURCES,
@@ -43,7 +45,7 @@ from t5d.train.targets import (
     write_targets,
 )
 from t5d.train.trainer import synthetic_record
-from tests.engine.helpers import requires_engine
+from tests.engine.helpers import RECORDS, requires_engine
 
 # --- constructed records ------------------------------------------------------------------------------
 
@@ -541,7 +543,9 @@ def test_targets_round_trip_through_a_file(tmp_path):
 
 NET = NetConfig(**SMALL)
 
-GAMES = {
+#: The four generator arms the row ran on until 2026-11-28: D2's three forms on Standard and Two
+#: Timelines, one game seed each.
+FIRST_GAMES = {
     "ply": GeneratorConfig(playouts=8, batch_size=4, cap_turns=3, cap_boards=20, seed=11),
     "tree": GeneratorConfig(split="tree", playouts=8, batch_size=4, cap_turns=3, cap_boards=20, seed=12),
     "two_timelines": GeneratorConfig(variant="Standard - Two Timelines", playouts=6, batch_size=3, cap_turns=2, cap_boards=20, seed=13),
@@ -550,6 +554,29 @@ GAMES = {
         variant="Standard - Two Timelines", split="flat", playouts=10, batch_size=4, cap_turns=3, cap_boards=24, seed=14
     ),
 }
+#: A stored position with travel in its history (I22's seeded starts): the branching record after
+#: four of its actions - 6 boards, two timelines, the second branched by a knight's jump back.
+BRANCHED_START = StoredPosition(pgn=RECORDS["branching"], actions=4, source="test:branching")
+#: Section 15.2's protocol on the row ("several seeds", "every variant" - here variants that differ
+#: in kind): each first arm under a second game seed; a small board (4x4), a turn-zero board, fairy
+#: pieces (Timeline Strategos' unicorns, on two 5x5 timelines), one generator arm each; and a game
+#: seeded from ``BRANCHED_START``, whose every position has a timeline made by travel.
+GAMES = {
+    **FIRST_GAMES,
+    **{f"{name}_seed_b": replace(cfg, seed=cfg.seed + 10) for name, cfg in FIRST_GAMES.items()},
+    "very_small_open": GeneratorConfig(variant="Very Small - Open", playouts=8, batch_size=4, cap_turns=3, cap_boards=20, seed=15),
+    "turn_zero_tree": GeneratorConfig(
+        variant="Standard - Turn Zero", split="tree", playouts=8, batch_size=4, cap_turns=3, cap_boards=20, seed=16
+    ),
+    "strategos_flat": GeneratorConfig(
+        variant="Misc - Timeline Strategos", split="flat", playouts=10, batch_size=4, cap_turns=3, cap_boards=24, seed=17
+    ),
+    "branched_start": GeneratorConfig(
+        playouts=6, batch_size=3, cap_turns=4, cap_boards=20, seed=18, seeded_starts=SeededStartConfig(enabled=True, fraction=1.0)
+    ),
+}
+#: The pool of stored positions a game's seeded start draws from (``generate_game(stored=...)``).
+STORED = {"branched_start": [BRANCHED_START]}
 TARGET_CONFIGS = {
     "default": TargetConfig(short_term_horizons=NET.short_term_horizons),
     "provenance_short_term_arm": TargetConfig(
@@ -559,6 +586,13 @@ TARGET_CONFIGS = {
         short_term_horizons=NET.short_term_horizons, forced_k=0.0, moves_left_counts_current=False, deblunder_threshold=0.0
     ),
 }
+#: The row's cases: every game under every target configuration. The games added on 2026-11-28 run
+#: per commit under the default configuration and are ``slow`` under the other two.
+I15_CASES = [
+    pytest.param(game, tc, id=f"{tc}-{game}", marks=[] if game in FIRST_GAMES or tc == "default" else [pytest.mark.slow])
+    for tc in sorted(TARGET_CONFIGS)
+    for game in sorted(GAMES)
+]
 
 
 @pytest.fixture(scope="module")
@@ -566,16 +600,39 @@ def evaluator():
     return NetworkEvaluator(build_model(NET, seed=0).eval(), max_batch=8)
 
 
+def generate(evaluator, game: str, target_config: TargetConfig):
+    """The game ``GAMES[game]`` with its positions kept and its targets written under ``target_config``."""
+    with torch.no_grad():
+        return generate_game(evaluator, GAMES[game], net_cfg=NET, keep_positions=True, target_config=target_config, stored=STORED.get(game))
+
+
+def _is_the_kind(game: str, g) -> None:
+    """Each added game is the kind it was chosen for, read from its own first position and record."""
+    first = g.positions[0].state
+    if game == "very_small_open":
+        assert (first.width, first.height) == (4, 4)
+    elif game == "turn_zero_tree":
+        assert first.n_boards == 2 and int(first.half_turn.min()) < 2 and not first.is_head.all(), "a history board at turn zero"
+    elif game == "strategos_flat":
+        assert (first.width, first.height) == (5, 5) and bool((first.piece == PIECE_IDS["U"]).any()), "unicorns on 5x5 boards"
+        assert all(d.flat for d in g.record.decisions)
+    elif game == "branched_start":
+        assert first.n_boards == 6 and len(set(first.timeline.tolist())) == 2 and g.record.seeded_start is not None
+
+
 @requires_engine
-@pytest.mark.parametrize("game", sorted(GAMES))
-@pytest.mark.parametrize("tc", sorted(TARGET_CONFIGS))
+@pytest.mark.parametrize(("game", "tc"), I15_CASES)
 def test_targets_rederived_from_stored_records_equal_those_written_at_generation(evaluator, game, tc, tmp_path):
     """Section 15.2: "Targets re-derived from stored records = the targets written at generation |
     The records carry what later choices need | I15" - every target array equal bit for bit, the
-    reply prototype's included (its inputs rebuilt from the record)."""
+    reply prototype's included (its inputs rebuilt from the record). On D2's three generator forms,
+    each under two game seeds, and on games that differ in kind (``GAMES``): Standard and Two
+    Timelines, a 4x4 board, a turn-zero board, fairy pieces on two 5x5 timelines, and a start whose
+    second timeline was made by travel."""
     cfg = TARGET_CONFIGS[tc]
-    with torch.no_grad():
-        g = generate_game(evaluator, GAMES[game], net_cfg=NET, keep_positions=True, target_config=cfg)
+    g = generate(evaluator, game, cfg)
+    assert len(g.record.decisions) == len(g.positions) > 0
+    _is_the_kind(game, g)
     written = read_targets(write_targets(tmp_path / "targets.npz", g.targets))
     record = read_game(write_game(tmp_path / "record.npz", g.record))
     assert record.header["target_config"]["policy_mode"] == cfg.policy_mode

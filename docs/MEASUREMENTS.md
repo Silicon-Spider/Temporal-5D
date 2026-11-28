@@ -2767,3 +2767,24 @@ compared, by calling file (each file's whole run, slow tests included; `EVALS_ME
 | `tests/engine/test_cached_variants.py` | 1.49e-6 | 1.35e-6 | 13x / 15x |
 | `tests/engine/test_phase_form.py` | 1.43e-6 | 9.7e-7 | 14x / 21x |
 | `tests/engine/test_piece_centric_engine.py` | 9.5e-7 | 3.6e-7 | 21x / 56x |
+
+**Row 15 - targets re-derived from stored records** (I15; `python/tests/train/test_targets.py`, 36
+cases: 12 games x 3 target configurations; `test_completed_q_arm.py`, 10 games). Every target array
+is compared bit for bit, so there is no gap to record; what the games held on this machine, under the
+default target configuration (an observation - a game follows its seed and the network's last bits,
+and none of this is asserted but each added game's kind; a probe through the tests' own `generate`
+and evaluator, 2026-11-29):
+
+| Game | Form, start | Decisions (full searches) | Moves (travel / branching) | Boards | Timelines | Reply maps (moves masked) |
+|---|---|---|---|---|---|---|
+| ply, and its second seed | ply, Standard | 12 (2), 12 (3) | 6 (0 / 0) each | 1-7 | 1 | 10 (0) each |
+| tree, and its second seed | tree, Standard | 19 (7), 12 (0) | 11 (2 / 2), 6 (0 / 0) | 1-14, 1-7 | 1-3, 1 | 15 (63), 10 (0) |
+| two_timelines, and its second seed | ply, Two Timelines | 19 (7), 23 (3) | 15 (7 / 6), 19 (14 / 14) | 2-24, 2-35 | 2-8, 2-16 | 12 (417), 13 (750) |
+| flat, and its second seed | flat, Two Timelines | 8 (3), 8 (1) | 20 (7 / 7), 20 (5 / 5) | 2-20, 2-21 | 2-5 | none (the flat form) |
+| very_small_open | ply, Very Small - Open (4x4) | 23 (3) | 15 (5 / 5) | 1-21 | 1-6 | 17 (159) |
+| turn_zero_tree | tree, Standard - Turn Zero | 12 (4) | 6 (0 / 0) | 2-8 | 1 | 10 (0) |
+| strategos_flat | flat, Misc - Timeline Strategos (5x5, unicorns) | 6 (1) | 13 (9 / 4) | 2-18 | 2-5 | none |
+| branched_start | ply, seeded from the branching record after 4 actions | 15 (1) | 11 (6 / 5) | 6-23 | 2-7 | 10 (188) |
+
+Every game ended at its turn cap. The row ran the first of each of the first four pairs before
+(Standard and Two Timelines, one seed an arm); those games already held travel and up to 8 timelines.
