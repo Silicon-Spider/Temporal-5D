@@ -12350,6 +12350,12 @@ no home; the block 435 onwards the main loop assigned).*
        two ratios and defines neither, and the build's indicative table counted something else
        (evaluated turn starts of 400, on seven positions); the counts are deterministic and need no
        quiet machine.
+     - *Counted 2026-11-29 (main 892abad; MEASUREMENTS, the tree-form section): the row's Status
+       becomes "measured (counts)", and its Estimate cell adds: "under §8.2's four gates, medians
+       2.98, 3.02 and 3.47 evaluations per complete turn (under 50, 50-99, 100-199 boards; the ply
+       split's 4.20, 4.29, 5.87) and 0.50, 0.57 and 0.84 inherited expansions per evaluation; with no
+       gate 1 evaluation a turn and about 2 inherited expansions; 191 turn starts of the human games,
+       none at 200 boards or more".*
 437. **Section 15.3, the row "Turn generation (flat form): time to the first k legal turns, and per
      widening step, by board-count range and mandatory count": what is timed** (issue 419). Where:
      that row's Estimate cell. Says now: "No estimate | 8.2 | to measure (CPU)". Should say: "No

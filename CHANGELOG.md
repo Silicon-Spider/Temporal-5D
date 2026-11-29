@@ -10,6 +10,20 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Section 15.3's tree-form row counted: about 3 evaluations per complete turn under the four gates
+
+`t5d-tree-count --by-range`, the command in `docs/MEASUREMENTS.md`, run on main 892abad over the
+human games' turn starts: 191 turn starts by 4 arms, each a fresh search to 400 evaluations under
+the random evaluator. The counts are deterministic, so the run needed no quiet machine (4,346 s on
+8 threads). Under §8.2's four gates the tree form makes 2.98, 3.02 and 3.47 evaluations per
+complete turn (under 50, 50-99 and 100-199 boards) against the ply split's 4.20, 4.29 and 5.87 -
+29-41% fewer network calls a turn - and pays 0.50 to 0.84 inherited expansions per evaluation.
+The MEASUREMENTS section records them with the per-mandatory cells in the raw output; its run-time
+estimate (about 25 minutes on one thread) was low by about 20x and says so.
+
+Spec: §15.3's row "Tree form: evaluations per complete turn, and inherited expansions per
+evaluation" - its write-back (M4) is added to proposed edit 436.
+
 ### 2026-11-29 - Issue 603's A/B recorded; build log: the current state at the engine lane's merge
 
 - `docs/MEASUREMENTS.md`: a section for issue 603's build flag, `-fno-assume-sane-operators-new-delete`

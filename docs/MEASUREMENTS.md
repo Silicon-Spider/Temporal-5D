@@ -2092,7 +2092,7 @@ of "< 50 boards" and "50-99" with 1, 2 and 3 mandatory boards, 8 and 16 with 4 o
 6, 6, 1 and 4 in "100-199" (the cells the human games can fill; none at 200+). In "< 50
 boards, 1 mandatory" - the cell holding most turns - they are at actions 8 to 28, median 16.
 
-**Expected run time: minutes - about 25 on one thread at the sample's load.** A timed
+**Expected run time (before the count; the count took 4,346 s on 8 threads - below): about 25 minutes on one thread at the sample's load.** A timed
 sample on the final tree of the review's fix round (2026-11-29, `dev-r`, a shared machine -
 other lanes' jobs beside it, the load 99% before and 94% after; a time, not a figure of the
 row): the same command with `--max-per-cell 2 --threads 1` counted 23 turn starts by 4 arms in
@@ -2102,6 +2102,40 @@ minutes on one thread, less on a quiet machine (an earlier, unrecorded sample is
 the review's M4); `--threads 8` divides it where the cores are free. The wall time is printed on
 standard error; the fix round's session-log entry has the sample's lines. A sample's own counts
 are not recorded here: two turn starts a cell are not the row's figure.
+
+**Counted 2026-11-29 (main 892abad; the command above, the counts deterministic).** 761 records read
+(35 refused or not read to their end); 29,282 turn starts played on from; 5,749 eligible, 1,868
+duplicates left out; **191 counted**, by 4 arms, every search to its 400 evaluations (none short,
+none without a complete turn). Raw `build/tree-count-by-range.{txt,json}` (git-ignored;
+reproducible). Median [95th percentile] over a cell's turn starts, each range over every mandatory
+count (the per-mandatory cells are in the raw output):
+
+| Arm | Boards | Turn starts | Evaluations per complete turn | Inherited expansions per evaluation |
+|---|---|---|---|---|
+| ply split | < 50 | 83 | 4.20 [7.50] | 0 |
+| | 50-99 | 91 | 4.29 [13.30] | 0 |
+| | 100-199 | 17 | 5.87 [9.09] | 0 |
+| tree form, §8.2's four gates | < 50 | 83 | **2.98** [3.94] | **0.50** [1.03] |
+| | 50-99 | 91 | **3.02** [4.90] | **0.57** [1.25] |
+| | 100-199 | 17 | **3.47** [4.54] | **0.84** [1.38] |
+| tree form, the present gate read as rewinds only | < 50 | 83 | 1.43 [1.99] | 1.10 [1.76] |
+| | 50-99 | 91 | 1.57 [3.09] | 1.10 [2.36] |
+| | 100-199 | 17 | 1.52 [1.93] | 1.53 [2.18] |
+| tree form, no gate | < 50 | 83 | 1.00 [1.00] | 1.89 [3.04] |
+| | 50-99 | 91 | 1.00 [1.00] | 2.02 [3.92] |
+| | 100-199 | 17 | 1.00 [1.00] | 2.49 [3.20] |
+
+None at 200 boards or more (the human games reach none). By mandatory count, under the four gates:
+2.9-3.4 evaluations per complete turn at 1 mandatory board in every range, 2.7-3.6 at 2 to 4 or
+more; the cells hold 1 to 25 turn starts (100-199 boards, 3 mandatory: one). **Reading:** with its
+four gates the tree form evaluates about 3 positions per complete turn against the ply split's 4.2
+to 5.9 - 29-30% fewer network calls a turn under 100 boards, 41% at 100-199 - and pays about one inherited expansion (a legality
+classification without the network) per two evaluations under 100 boards; with no gate it makes one
+evaluation a turn and pays about two inherited expansions for it. Under the random evaluator and
+400-evaluation searches (the figures under a trained network's priors are the pilot run's). The
+run took 4,346 s on 8 threads at a shared machine's load (Chrome and Discord open; counts are not
+timings); the estimate above (about 25 minutes on one thread, from a two-a-cell sample) was low by
+about 20x - the sample's smaller cells' searches were the cheap ones.
 
 ### D2's flat form: the turn generator's time to its first k turns and per widening step, by board-count range and mandatory count (command; not yet measured on a quiet machine)
 
