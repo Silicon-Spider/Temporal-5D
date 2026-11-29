@@ -55,6 +55,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..net.cache import CacheConfig
 from ..net.config import NetConfig
 from ..net.cost import piece_centric_costs, token_counts
 from .errors import EngineError
@@ -118,9 +119,11 @@ def phase_form(items: Sequence[tuple[int, int, dict]], n_star: int) -> dict:
     position, a decision's root): dense below ``n_star`` boards, the cached node at or above it -
     the ratio A1 / A5 of the weighted totals, and the two halves apart: ``dense_below_ratio`` and
     ``cached_above_ratio`` (NaN where a half is empty), each half's decisions, and the share of each
-    arm's phase-form compute that falls at or above ``n_star``."""
-    below = [(w, k) for n, w, k in items if n < n_star]
-    above = [(w, k) for n, w, k in items if n >= n_star]
+    arm's phase-form compute that falls at or above ``n_star``. The split is C26's one predicate,
+    ``CacheConfig.mode`` with the phase form on at N* = ``n_star`` - never a copy of it."""
+    mode = CacheConfig(root_refresh=True, phase_form=True, phase_boards=int(n_star)).mode
+    below = [(w, k) for n, w, k in items if mode(n) == "dense"]
+    above = [(w, k) for n, w, k in items if mode(n) == "cached"]
 
     def total(part, what: str, arm: str) -> float:
         return float(sum(w * k[f"{what}_{arm}"] for w, k in part))

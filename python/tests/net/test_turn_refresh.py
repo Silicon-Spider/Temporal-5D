@@ -534,10 +534,12 @@ def test_the_gate_answers_with_a_bool():
     assert SearchTree(CachedEvaluator(model), root, evaluates=lambda parent, move, u: np.bool_(False)).path([move]).inner
 
 
-def test_with_every_node_evaluated_the_fixture_is_what_it_was():
+def test_with_every_node_evaluated_no_node_is_inner_and_the_two_gates_agree():
     """``evaluates`` None (the default) or always true: no node is inner, ``segment_branched`` is the
-    node's own flag and ``evaluated_ancestor`` its parent - and C24's simulation (``test_complexity``)
-    makes the same refreshes at the same visits."""
+    node's own flag and ``evaluated_ancestor`` its parent, and C24's simulation (``test_complexity``)
+    makes the same refreshes at the same visits under both. Both runs are of C27's code, so this test
+    cannot see a change from the fixture as it was before C27 (named so since the 2026-11-23 review
+    of 6754794); that is held by ``test_complexity`` and ``test_cache``, unchanged by C27."""
     from tests.net.test_complexity import _paths, _simulate
     from tests.net.test_complexity import _root as complexity_root
 

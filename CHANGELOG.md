@@ -10,6 +10,24 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Pull request 3's three findings resolved: the token tool's split is C26's predicate; a test named for what it checks (issue 280)
+
+Pull request 3 (merged by the owner on 2026-11-28) recorded three LOW findings of a read-only
+review of `lane/net` at 6754794 for the main loop. Each is resolved:
+- `python/t5d/engine/token_counts.py`: `phase_form` splits positions through `CacheConfig.mode`
+  instead of its own `n < n_star`; `python/tests/engine/test_phase_form.py` gains
+  `test_token_counts_splits_where_the_cached_path_does` (N* - 1, N*, N* + 1 for N* = 50 and 100;
+  an off-by-one copy of the predicate put back fails it).
+- `python/tests/net/test_turn_refresh.py`: `test_with_every_node_evaluated_the_fixture_is_what_it_was`
+  is renamed `test_with_every_node_evaluated_no_node_is_inner_and_the_two_gates_agree`, its docstring
+  saying both runs are C27's code.
+- The "93 cases bit for bit" evidence is re-runnable since decision 7's review committed the probe
+  as `python -m t5d.net.default_path`; no hash test (FP32 hashes would not reproduce on CI's
+  runner, issue 602).
+- `docs/BUILD_LOG.md`: issue 280; `lane/net`'s line no longer calls the findings open.
+
+Spec: no part of the spec describes the token-count tool or the tests.
+
 ### 2026-11-29 - Build log: the current state at section 15.2's protocol merge (lane/net)
 
 `docs/BUILD_LOG.md`: `lane/net`'s line under "Now" says the lane's extension of section 15.2's
@@ -908,6 +926,29 @@ budget would understate its rate. Nothing was measured: the machine was busy.
 Spec: §15.3's "Prover nodes/s" row and §15.6's 6b″ (register M17, M13) are what the tool's
 figures will be read against. No spec text describes the tool's output, so no edit is proposed.
 The write-back (M4) follows the measurement.
+
+### 2026-11-27 - Three open findings from a review of `lane/net`'s C26/C27 (6754794), recorded
+
+On 2026-11-23, while merging the lanes with new work at the user's request, a session reviewed
+`lane/net` at 6754794 by reading. That was before the main loop's own review round of the same
+commit. Its pull request, Silicon-Spider/Temporal-5D#2, is closed unmerged: main merged the lane
+itself (98f68c1).
+
+Of the review's four LOW findings, LOW-1 is the main loop's L15 (issue 274), already fixed. That
+was `CachedNetworkEvaluator.start`'s shortcut comparing a digest without the moves. The other three
+still hold on main 5e77028. At the user's request they are recorded in `docs/BUILD_LOG.md`'s session
+log, for the main loop, unnumbered:
+
+- **C26/C27's "93 cases bit for bit" evidence cannot be re-run:** the probe was not committed.
+- **One test cannot fail for the claim its name makes:**
+  `test_with_every_node_evaluated_the_fixture_is_what_it_was` compares two runs of the new code.
+- **`token_counts.phase_form` is a second copy of the dense/cached predicate** beside
+  `CacheConfig.mode`.
+
+`lane/net`'s line in the build log now points to them. Documents only: no code, no test.
+
+Spec: none - review findings on a test, a measurement tool and an uncommitted probe. No part of the
+spec describes them, and none proposes a spec edit.
 
 ### 2026-11-27 - Build log: the current state at register E12's merge
 

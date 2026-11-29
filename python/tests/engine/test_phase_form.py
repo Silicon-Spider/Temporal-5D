@@ -741,6 +741,22 @@ def test_n_star_is_token_counts_placeholder():
     assert CacheConfig().phase_boards == N_STAR == 50
 
 
+def test_token_counts_splits_where_the_cached_path_does():
+    """``token_counts.phase_form``'s split is ``CacheConfig.mode``'s, at N* - 1, N* and N* + 1 for the
+    placeholder and another N* - a position counted dense is one the cached path evaluates dense
+    (the 2026-11-23 review of 6754794: the tool kept its own copy of the predicate)."""
+    from t5d.engine.token_counts import N_STAR, phase_form
+
+    costs = {f"{what}_{arm}": 1.0 for what in ("dense", "node") for arm in ("a1", "a5")}
+    for n_star in (N_STAR, 100):
+        mode = CacheConfig(root_refresh=True, phase_form=True, phase_boards=n_star).mode
+        for boards in (n_star - 1, n_star, n_star + 1):
+            out = phase_form([(boards, 1, costs)], n_star)
+            dense = out["action_starts_below"] == 1
+            assert dense == (mode(boards) == "dense"), (n_star, boards)
+            assert out["action_starts_below"] + out["action_starts_above"] == 1
+
+
 def test_the_dense_epochs_engine_number():
     """The dense epoch's engine number (``engine_epoch``): never 0 (the epoch of a search whose
     evaluator has no ``start``), not the causal epoch's, not a root refresh's, and the same for every
