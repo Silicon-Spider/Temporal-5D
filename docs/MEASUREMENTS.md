@@ -1014,26 +1014,121 @@ the commit. Then one line per game, then the totals:
 - `by_range`: the network's calls by board-count range (6b″'s ranges), each call filed under its
   largest position, with forwards, positions, seconds and positions/s. §15.6 reads a rate per
   board-count range; the pooled figure is the games' mix of sizes.
+- since 2026-11-29 (`lane/engine`), where an evaluation's time goes - in each game's line, in the
+  totals and in each range of `by_range`: the seconds of the conversion, the fit, the collation,
+  the transfer, the forward and the split, with `assembly_ms_per_position` and `assembly_share`
+  beside `forward_ms_per_position` and `forward_share` ("Input assembly per evaluation", below).
 
-**Command** (from `python/`; the defaults written out):
+**Command** (from `python/`; the defaults written out, and a budget of 90 minutes):
 
 ```
-python -m t5d.engine.evalrate --net F1 --games 1 --variant Standard --variant "Standard - Two Timelines" --split ply --threads 4 --seed 1
+python -m t5d.engine.evalrate --net F1 --games 1 --variant Standard --variant "Standard - Two Timelines" --split ply --threads 4 --seed 1 --max-seconds 5400
 ```
 
 That is 2 games: Standard and Standard - Two Timelines, the ply split, 16 playouts and batches of
 8 per decision, I11's caps at 6 turns or 80 boards (netplay's settings, as at N5), seeds 1 + 101
 g, and 4 PyTorch threads (netplay's default and the runbook's candidate).
 
-**Run time: not known.** On the shared machine (2026-11-28, load about 50% beside it), a 2-turn
-Standard game (`--cap-turns 2`) took 70 s: 16 decisions, 178 evaluations at 2.5/s, 99.9% of the
-time in the network, 15 boards at its end. A default 6-turn Standard game ran past 50 minutes
-and was stopped. Today's v1 forward costs far more on the CPU than N5's network did: B15's bias
-and M20's register rows came after N5. Budget an hour or more for the two default games, or
-bound the run with `--cap-turns`. The figure is CPU-labelled and informational. §15.6's Phase-3
+**`--max-seconds`** (since 2026-11-29, `lane/engine`): a default F1 game ran past an hour without
+ending, and a run that is killed prints no game line and no totals. With the option, once the
+run's wall time - counted from its first game's start - passes the budget, the game in play
+stops after the decision in flight and is reported like any other, its `end` `"cut"` - unless
+that decision ended the game by rule or at its limit, which then ends it so (review finding
+L1 of 2026-11-29); no game starts after that. The totals and `by_range` include the cut game, and say what was planned
+(`games_planned`, `games_cut`, `games_not_played`); the conditions line records the budget.
+Every figure of a cut game is a count or a sum of seconds over what it played, and every rate is
+a rate of sums, so the figures are valid. What a cut changes is the mix of sizes: a game cut
+early never reached its larger positions, which `by_range` shows. With 5400 the command above
+ends within 90 minutes plus one decision, with at least the Standard game's figures; record what
+it says it played.
+
+**Run time: at most the budget, plus the decision in flight.** On the shared machine
+(2026-11-28, load about 50% beside it), a 2-turn Standard game (`--cap-turns 2`) took 70 s: 16
+decisions, 178 evaluations at 2.5/s, 99.9% of the time in the network, 15 boards at its end. A
+default 6-turn Standard game ran past 50 minutes and was stopped, and another past an hour.
+Today's v1 forward costs far more on the CPU than N5's network did: B15's bias and M20's
+register rows came after N5. The figure is CPU-labelled and informational. §15.6's Phase-3
 re-check stays deferred until a GPU rate exists.
 
+### Input assembly per evaluation, by board-count range (commands; not yet measured on a quiet machine)
+
+**What it will measure.** The CPU half of §15.3's row "Input assembly and host-to-device
+transfer per evaluation" (no estimate; "to measure, by board-count range"; build-log issue
+420, proposed edit 435). Making the network's input from a search leaf is three steps on the
+CPU, whatever the device: the step driver's **conversion** (`CStepDriver`: the leaf's
+expansion copied out of the engine, then `to_position`), the evaluator's **fit**
+(`NetworkEvaluator._fit`: a re-layout, or register A5's conversion at the network's edge;
+nothing for positions made with the network's own layout) and the **collation**
+(`collate`: the padded batch's tensors). The **transfer** - the batch moved to the device -
+is the row's other half: on the CPU there is nothing to move, and the figure waits for a GPU
+(§15.7's Gate 1; M19).
+
+**Two commands** (both from `python/`):
+
+1. *Assembly alone, by range - no model, no forward, minutes.* Positions by seeded random
+   pseudo-legal play from Standard through the binding (for cost only), at 10, 30, 44, 60,
+   80, 120, 160 and 240 boards, three seeds each, filed in 6b″'s ranges; per position the
+   engine's `expand` (the expansion and its copy out - given beside the assembly, not in it:
+   the search pays the expansion in its gather), `to_position` as the step driver calls it,
+   the fit, and `collate` for batches of 1 and 8 of one board count; **assembly =
+   `to_position` + fit + `collate`**, per position: the median and 95th percentile over a
+   range's (position, repeat) samples.
+
+   ```
+   python -m t5d.engine.bench --assembly --assembly-boards 10 30 44 60 80 120 160 240 --batch 1 8 --seeds 3 --repeat 5
+   python -m t5d.engine.bench --assembly --assembly-boards 10 30 44 60 80 120 160 240 --batch 1 8 --seeds 3 --repeat 5 --piece-centric
+   ```
+
+   The second line is register A5's tokens (the fit is then `to_piece_centric`). One torch
+   thread is enough: nothing here is a tensor kernel but `collate`'s copies.
+
+2. *Inside real games, beside the forward.* `python -m t5d.engine.evalrate` (the F1 command
+   above) now prints, in each game's line, in the totals and in each range of `by_range`:
+   `convert_seconds`, `fit_seconds`, `collate_seconds`, `transfer_seconds`, `forward_seconds`,
+   `split_seconds`; `assembly_seconds` (conversion + fit + collation),
+   `assembly_ms_per_position` and `assembly_share` of the six parts' sum; and
+   `forward_ms_per_position` and `forward_share`. A batch's conversion is filed in the range
+   of its largest position, as its call is. This is the mixed-size batch a search makes (its
+   padding is the largest position's); the first command's batches are of one size.
+
+**Conditions to record with a figure.** The machine and its load (the first command does not
+control it and says so), Python, PyTorch and NumPy, the engine library, the register counts
+and the tokenisation - all printed. CPU-labelled; nothing here needs a GPU, and nothing here
+is the transfer.
+
 ## §15.6 verdicts
+
+### The build flag `-fno-assume-sane-operators-new-delete` (issue 603): no cost outside run-to-run spread - ADOPTED
+
+2026-11-28, the quiet-machine block. g++ 16.2's default `-fassume-sane-operators-new-delete`
+breaks `std::deque`'s exception safety under an allocation failure (build-log issue 603), so the
+engine's allocation-failure guarantees need the flag off under that compiler; issue 603 asked for
+its speed effect first. **Method:** the same sources (main 1d09117's engine) in two build trees,
+`build/engine` (Release, `-O2 -DNDEBUG`) and `build/engine-603` (the same with the flag, shown in
+the tools' flags line), g++ 16.2.0 (MSYS2 ucrt64), `dev-r` (AMD Ryzen 9 9900X, 24 logical);
+interleaved, one run at a time: `t5d-bench --samples 15 --no-flatness --threads 1,2`, then
+`t5d-scan6bpp --truth engine/testdata/hunt-truth --record-list build/corpus.txt --per-position`.
+Nine rounds were run; rounds 1-3 ran under memory pressure from desktop applications (the commit
+charge at 48 of 50.6 GB) and are left out - both trees were about 30% slower there, alike. The
+six clean rounds (the applications closed; 1-13% of the machine busy with other work during the
+1-thread samples, the session's own agents reading files in rounds 6-9; raw
+`build/603/*-{4..9}-*`), one thread, wall per second, median over 15 rounds each:
+
+| Round | Tree | movegen N240 | expand-scope N240 | scope + relations N240 | movegen N600 | scope + relations N600 | Guard nodes/s (pooled, 5 threads) | Hunt nodes/s (pooled) |
+|---|---|---|---|---|---|---|---|---|
+| 4 | flag | 98,829 | 57,483 | 41,277 | 56,501 | 23,360 | 1,935,052 | 1,748,969 |
+| 5 | baseline | 101,118 | 58,937 | 41,896 | 57,984 | 23,480 | 1,952,724 | 1,757,888 |
+| 6 | baseline | 100,480 | 58,993 | 41,680 | 58,090 | 23,549 | 1,948,899 | 1,759,952 |
+| 7 | flag | 99,901 | 58,528 | 41,770 | 57,699 | 23,713 | 1,949,656 | 1,736,691 |
+| 8 | baseline | 100,535 | 58,958 | 41,689 | 58,205 | 23,574 | 1,944,105 | 1,698,823 |
+| 9 | flag | 100,927 | 58,895 | 42,106 | 57,962 | 23,788 | 1,928,487 | 1,726,986 |
+| mean, flag / baseline | | 0.992 | 0.989 | 0.999 | 0.988 | 1.004 | 0.994 | 0.999 |
+
+Every ratio lies within 1.2% of 1, inside the spread between two runs of one tree (up to 3.5%:
+Hunt's pooled rate, rounds 6 and 8). 6b″'s verdicts are the same in all six rounds (Hunt passes
+under 100 boards, Guard nowhere). **The flag is adopted** (the main loop's decision, issue 603):
+the engine's CMake adds it wherever the compiler accepts it; every engine figure in this file dated
+before 2026-11-29 was measured without it, and by this table would read the same with it.
 
 ### Movegen throughput (M9) - pseudo-legal: PASS; with fast legality: inside the STOP band at 240 boards on one core
 
@@ -1932,6 +2027,140 @@ equal evaluations it searches far deeper in turns, and correspondingly narrower 
 generators were stopped by their budget before their first turn and took E4's listing
 (issue 171). No timings here: the generator's cost per node is not measured on a quiet
 machine (proposed edit 131).
+
+### D2's tree form: evaluations per complete turn and inherited expansions per evaluation, by board-count range and mandatory count (command; not yet run)
+
+**What it will count.** §15.3's row "Tree form: evaluations per complete turn, and inherited
+expansions per evaluation, by board-count range and mandatory count" (no estimate; "to
+measure (CPU)"). The seven turn starts above are indicative and of one range; this is the
+row's own count. `t5d-tree-count --by-range` (`engine/tools/t5d_tree_count.cpp`; the cells,
+the turn starts taken and the ratios in `engine/tools/turn_cells.hpp`; build-log issue 418
+for the readings - the build's, for the user to confirm; the tool prints them with its
+figures):
+
+- **evaluations per complete turn** = (evaluated turn starts below the root + evaluated
+  mid-turn nodes) / evaluated turn starts below the root. A complete turn is a submission
+  reached and the position after it evaluated; the root's own evaluation is left out on both
+  sides. Exactly 1 where no mid-turn node is evaluated (no gate). An aggregate over the
+  searched tree, not a count along one path: a mid-turn node counts once however many
+  complete turns pass through it, and mid-turn nodes on unfinished paths count too - so under
+  the ply split it is at least 2 where turns are one move, and for turns of two or more moves
+  no fixed function of the moves per turn (review finding M3 of 2026-11-29: this line said
+  "the ply split's is its moves per turn plus one").
+- **inherited expansions per evaluation** = mid-turn nodes expanded without the network
+  (`SearchStats::inherited_nodes`) / evaluations: what the tree form still pays in legality
+  classifications for each evaluation it makes.
+- **cells**: 6b″'s ranges (< 50, 50-99, 100-199, 200+ boards) by 1, 2, 3 and 4 or more
+  mandatory boards at the turn's start; per arm and cell the turn starts counted and each
+  ratio's median and 95th percentile over them, and each range over every mandatory count.
+
+**Conditions (as the command gives them).** Counts, not timings: deterministic, the same on
+any machine and under any load - no quiet machine is needed. Data: t0database, converted by
+`py data/t0database/to_5dpgn.py build/t0db` (761 records), listed in the glob's order.
+Turn starts: those a record plays a further action from (so none is a game end), at action
+indices that are multiples of 4, each position once - where it is first met in the records'
+order; a later meeting (an opening the records share: they are all one variant, so every
+record's start is one position) is counted as a duplicate and printed - at most 25 in a cell
+and one of a record in a cell, the middle one of the record's eligible turn starts there - a
+function of the records' order and those numbers (review finding H1 of 2026-11-29, build-log
+issue 418 (f): the first selection filled "< 50 boards, 1 mandatory" with 25 copies of the
+start). The human games have no turn start at 200 boards or more, so that range will be
+empty. Arms: the ply split; the tree form with §8.2's
+four gates at their placeholder readings; with the present gate read as rewinds only; with
+no gate. Each a fresh search to 400 evaluations (playouts unbounded): the random evaluator
+(seed 1), synchronous, no evaluation cache, square features off, every other parameter the
+search's default - the seven-position table's search.
+
+**Command** (from the repository's root; the defaults written out):
+
+```
+py data/t0database/to_5dpgn.py build/t0db
+ls build/t0db/*.5dpgn > build/t0db.txt
+build/engine/t5d-tree-count --by-range --record-list build/t0db.txt --every 4 --max-per-cell 25 --per-record 1 --evaluations 400 --arms ply,tree,tree-rewind,tree-none --threads 8 --json build/tree-count-by-range.json > build/tree-count-by-range.txt
+```
+
+`--threads` shares the turn starts' searches out; each search is its own, so the counts do
+not depend on it (the tool's standard output is the same bytes on one thread and on three:
+`tree_count_exe_by_range_counts_what_it_lists`).
+
+**The turn starts it counts** (the selection alone, run 2026-11-29 on `lane/engine`'s tree
+after review finding H1's fix: the command with `--evaluations 1 --arms tree-none`, a count
+of positions and not of the row): 761 records read (35 refused or not read to their end),
+29,282 turn starts played on from; at every fourth action 5,749 distinct positions eligible,
+1,868 duplicates left out (an opening an earlier record had); **191 counted** - 25 in each
+of "< 50 boards" and "50-99" with 1, 2 and 3 mandatory boards, 8 and 16 with 4 or more, and
+6, 6, 1 and 4 in "100-199" (the cells the human games can fill; none at 200+). In "< 50
+boards, 1 mandatory" - the cell holding most turns - they are at actions 8 to 28, median 16.
+
+**Expected run time: minutes - about 25 on one thread at the sample's load.** A timed
+sample on the final tree of the review's fix round (2026-11-29, `dev-r`, a shared machine -
+other lanes' jobs beside it, the load 99% before and 94% after; a time, not a figure of the
+row): the same command with `--max-per-cell 2 --threads 1` counted 23 turn starts by 4 arms in
+184.1 s - 8.0 s a turn start, 2.0 s a search - and the process took 184.3 s, so reading and
+choosing from the 761 records took about 0.2 s. At that rate the 191 turn starts take about 25
+minutes on one thread, less on a quiet machine (an earlier, unrecorded sample is withdrawn -
+the review's M4); `--threads 8` divides it where the cores are free. The wall time is printed on
+standard error; the fix round's session-log entry has the sample's lines. A sample's own counts
+are not recorded here: two turn starts a cell are not the row's figure.
+
+### D2's flat form: the turn generator's time to its first k turns and per widening step, by board-count range and mandatory count (command; not yet measured on a quiet machine)
+
+**What it will measure.** §15.3's row "Turn generation (flat form): time to the first k
+legal turns, and per widening step, by board-count range and mandatory count" (no estimate;
+"to measure (CPU)"). `t5d-turngen-time` (`engine/tools/t5d_turngen_time.cpp`; what is timed
+and how it is summed up in `engine/tools/turngen_time.hpp`; build-log issue 419 for the
+readings - the build's, for the user to confirm; the tool prints them with its figures)
+times one generator a position, made and asked as the search's flat form makes one at a
+node:
+
+- **the time to the first k turns**, k = 1, 8, 32: from just before the generator's
+  construction (the state's copy, its axes, the scores) to the return of the `next()` that
+  gives turn k;
+- **a widening step**: one `next()` after the first 16 turns (the search's cap on what an
+  expansion generates), 16 of them.
+
+A position with fewer than k legal turns, or whose generator its node budget stopped first,
+is counted and not timed at k.
+
+**Conditions (as the command gives them; the tool prints them all).** One thread, pinned.
+t5d-bench's method: every position timed once a round, 7 rounds interleaved over all of them
+after a warm-up round; a position's figure the median over its rounds; a cell's the median
+and 95th percentile over its positions (the times to k) or over their every widening step;
+the machine's busy fraction read around every round and printed, with the compiler, the
+flags and the CPU. The generator as the search runs it: successors, a node budget of 200,000
+(placeholders there). **The scores are not a network's**: a seeded function of each option's
+coordinates, uniform in [-3, 3], the seed mixed with each position's 5D Zobrist key (so a
+position scores alike whatever else is timed) - what best-first generation costs depends on the scores,
+and a trained policy's are the pilot run's to time (`--flat-scores` gives the all-ties
+case). Positions: the human games' turn starts chosen as above (every 4th action a record
+plays on from, each position once, at most 20 in a cell, one of a record in a cell - the
+middle one of its eligible turn starts there), and - reported apart, never
+in one figure - t5d-bench's synthetic classes (100, 160, 240, 400 and 600 boards; random
+play, for cost only), two games a class.
+
+**Command** (from the repository's root, on a quiet machine; `build/t0db.txt` as above):
+
+```
+build/engine/t5d-turngen-time --record-list build/t0db.txt --every 4 --max-per-cell 20 --per-record 1 --synthetic --games 2 --seed 1 --rounds 7 --k0 16 --widen 16 --generator-nodes 200000 --score-scale 3 --score-seed 1 --pin 2 --per-position --json build/turngen-time.json > build/turngen-time.txt
+```
+
+**Expected run time: seconds.** A smoke run on the shared machine (two turn starts a cell and
+one synthetic game a class, 2 rounds - 28 positions by 3 rounds; first 2026-11-29 on the
+lane, then on the final tree of the review's fix round, whose session-log entry has its lines)
+took 0.378 s in all, the timed rounds 0.1 s of it, the machine 55.6% busy over them; the full
+command is about six times the positions (161 of the records' with 20 a cell, and 10
+synthetic) and eight rounds against three. That run is not a measurement and its times are
+not recorded. What it showed about the figures' shape, which the tool's output now carries: a
+generator records up to 32 realisations of one point in a step, so many a `next()` returns a
+turn already found - the **median** widening step can be near zero while the cost sits in the
+tail - and the tool prints the steps' **mean** beside their median and 95th percentile; and two
+of the three synthetic positions at 200 boards or more (401 and 602 boards) had no legal turn
+at all (random pseudo-legal play), which the "exhausted" column counts. (The lane's text added
+that a generator spending all 200,000 nodes takes under a second; no position of the run spent
+them, so that is not shown and is withdrawn - review finding M4.) The arithmetic is tested
+(`engine/tests/test_turn_cells.cpp`: the medians, percentiles and means, a turn no position
+reached, the widening steps' edge, the clock's start, the refusals and the cells by mandatory
+count, and the tool run on records written there); no figure is recorded yet.
 
 ### D2's flat form: a point's realisations, and the memory a flat node holds (counts and heap; no threshold, no verdict)
 
