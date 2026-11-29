@@ -4594,7 +4594,18 @@ the two default tests - floors from its own baseline, the same on two runs (2026
   851 comparisons - 846 decided and agreeing, 5 unknown - 445 inner claims; 21 df-pn searches
   of its own (21 proofs, each certified by E4), the rest from the memo.
 The arm's tally floors no df-pn searches or certified proofs: running last, it has few of its
-own by construction. With the arm the constructed test takes about 5 s and the every-ruleset
+own by construction. Its searches are held to what makes them graph searches (the review of
+2026-11-29, mutant G2: with the graph switched off for the arm every check passed) - nodes
+kept on their path (`NodeView::path_local`, a move that fired no gate) and transposition hits
+above floors from their own baseline (constructed: 580 and 44; every ruleset: 17,372 and
+5,252), and no other arm with a path-local node. And `graph_decided()`
+(`tests/test_solver_refs.hpp`) holds four positions of two mandatory boards whose proofs turn
+on those features (mutants G4 and G7): two losses proven through path-local nodes, and two
+kings-only wins in 3 whose graph arms need a transposed child to raise its parent's lower
+bound - `mcts_solver_proves_through_path_local_nodes_and_transpositions` solves each under
+both Q4 readings and the ply split and the tree form, each as a tree and as a graph, every
+claim held by df-pn. (On the fourteen constructed positions a loss is never proven through a
+path-local node: one board's every move shifts the present, so it fires a gate.) With the arm the constructed test takes about 5 s and the every-ruleset
 test 64 to 73 s by name (a shared machine).
 
 ### t5d-solver-check (the offline mode)

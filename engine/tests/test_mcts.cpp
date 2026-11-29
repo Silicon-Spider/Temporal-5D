@@ -738,6 +738,16 @@ using t5d::tools::SolverClaim;
 struct SolverRuns {
   std::size_t searches = 0;
   std::size_t roots_solved = 0;
+  // What makes a search a graph search (the mutation pass's G2: a tree-form
+  // "graph" arm whose searches ran the plain tree form passed every check):
+  // the nodes MCGS's tree form keeps on their path - made by a move that
+  // fired no gate (NodeView::path_local; no other arm makes one) - and the
+  // edges linked to a node another parent made (SearchStats::transposition_hits).
+  std::size_t path_local = 0;
+  std::uint64_t transposition_hits = 0;
+  // Solved nodes proven lost or drawn (hi < 1) with a live path-local child:
+  // an upper bound that rests on an inherited node (the mutation pass's G4).
+  std::size_t upper_through_local = 0;
   // Solved non-terminal nodes whose children (those the bound rests on) are
   // at more than one distance - the cases where the derivation's least (Win)
   // or greatest (Loss) decides k (MT-01's review, 2026-11-01, M4).
@@ -788,6 +798,18 @@ std::optional<SolverClaim> solver_against_dfpn(const GameState& s, const t5d_tes
   search.run(*ev, Limits{playouts});
   CHECK_NOTHROW(search.check_invariants());
   ++runs.searches;
+  for (NodeId id = 0; id < search.node_count(); ++id) {
+    const NodeView n = search.node(id);
+    runs.path_local += n.path_local ? 1u : 0u;
+    if (!n.expanded || n.lo != n.hi || n.hi >= 1) continue;
+    for (std::size_t i = 0; i < n.edge_count; ++i) {
+      const EdgeView e = search.edge(id, i);
+      if (e.pruned || e.child == kNoNode || search.node(e.child).dead_end || !search.node(e.child).path_local) continue;
+      ++runs.upper_through_local;
+      break;
+    }
+  }
+  runs.transposition_hits += search.stats().transposition_hits;
   const std::size_t before = tally.contradictions.size() + tally.certificate_failures.size();
   checker.check_search(search, tally);
   if (tally.contradictions.size() + tally.certificate_failures.size() != before) {
@@ -819,9 +841,10 @@ struct SolverTallies {
 void report(const char* what, const DfpnTally& t, const SolverRuns& runs) {
   std::fprintf(stderr,
                "  %s: %zu searches, %zu roots solved; %s\n  %s; solved nodes with children at more than one "
-               "distance: %zu losses, %zu wins\n",
+               "distance: %zu losses, %zu wins; path-local nodes %zu, transposition hits %llu\n",
                what, runs.searches, runs.roots_solved, t.summary().c_str(), t.rules_summary().c_str(),
-               runs.loss_spread, runs.win_spread);
+               runs.loss_spread, runs.win_spread, runs.path_local,
+               static_cast<unsigned long long>(runs.transposition_hits));
   for (const std::string& c : t.contradictions) std::fprintf(stderr, "  CONTRADICTION: %s\n", c.c_str());
   for (const std::string& c : t.certificate_failures) std::fprintf(stderr, "  CERTIFICATE: %s\n", c.c_str());
 }
@@ -884,6 +907,10 @@ struct TreeGraphFloors {
   /// arms' regression guard under exact legality (not held where legality is
   /// budgeted: MCGS with an unknown edge can leave one).
   bool no_win_spread = false;
+  /// The graph features the arm's searches exercised, at least (beyond the
+  /// "more than none" every run is held to).
+  std::size_t min_path_local = 0;
+  std::uint64_t min_transposition_hits = 0;
 };
 
 void check_tree_form_graph(const char* what, const SolverTallies& out, std::size_t others,
@@ -902,6 +929,14 @@ void check_tree_form_graph(const char* what, const SolverTallies& out, std::size
   if (floors.no_win_spread) {
     CHECK_EQ(out.tree_graph_runs.win_spread, std::size_t{0});
   }
+  // A graph search of the tree form (the mutation pass's G2): it keeps
+  // inherited nodes on their path and links transposed edges - and no other
+  // arm makes a path-local node.
+  CHECK(out.tree_graph_runs.path_local >= floors.min_path_local);
+  CHECK(out.tree_graph_runs.transposition_hits >= floors.min_transposition_hits);
+  CHECK(out.tree_graph_runs.path_local > 0);
+  CHECK(out.tree_graph_runs.transposition_hits > 0);
+  CHECK_EQ(out.runs.path_local, std::size_t{0});
 }
 
 }  // namespace
@@ -959,6 +994,10 @@ TEST(mcts_solver_agrees_with_df_pn_on_constructed_mates) {
   floors.min_inner_claims = 100;
   floors.max_inner_claims = 177;  // 1.3x the 136 measured
   floors.no_win_spread = true;
+  // Its graph features (2026-11-29, the review's fix round: 580 path-local
+  // nodes and 44 transposition hits over its 28 searches), at the same margin.
+  floors.min_path_local = 430;
+  floors.min_transposition_hits = 32;
   check_tree_form_graph("constructed, the tree form under graph search", all, 5, floors);
   CHECK(all.tree_graph.wins > 0 && all.tree_graph.losses > 0 && all.tree_graph.draws > 0);
   CHECK(all.tree_graph_runs.loss_spread >= 6u);
@@ -1013,6 +1052,10 @@ TEST(mcts_solver_agrees_with_df_pn_under_every_ruleset) {
   floors.min_inner_claims = 330;
   floors.max_inner_claims = 580;  // 1.3x the 445 measured
   floors.no_win_spread = true;
+  // Its graph features (2026-11-29, the review's fix round: 17,372 path-local
+  // nodes and 5,252 transposition hits over its 543 searches), at the same margin.
+  floors.min_path_local = 12'800;
+  floors.min_transposition_hits = 3'880;
   check_tree_form_graph("every ruleset, the tree form under graph search", all, 3, floors);
   report("every ruleset", tally, runs);
   CHECK(tally.contradictions.empty());
@@ -1033,6 +1076,60 @@ TEST(mcts_solver_agrees_with_df_pn_under_every_ruleset) {
   CHECK(tally.win.decided >= 1800u);
   CHECK(tally.loss_here.decided >= 330u);
   CHECK(tally.loss_successors.decided >= 580u);
+}
+
+TEST(mcts_solver_proves_through_path_local_nodes_and_transpositions) {
+  // The mutation pass of 2026-11-29 (G4, G7): two features of the graph arms
+  // decided no proof the solver tests read - a path-local node bounding its
+  // parent from above (a loss or a draw proven through an inherited node)
+  // and a transposed child raising its parent's lower bound. The positions
+  // of test_solver_refs.hpp's graph_decided() turn on them (two mandatory
+  // boards: quiet first moves make path-local nodes under the tree form's
+  // graph, and two move orders meet in one node under every graph): under
+  // both Q4 readings and every arm, each root is solved with its claim, held
+  // by df-pn; under the tree form's graph the losses' bounds rest on
+  // path-local children. The ply split and the tree form, each as a tree and
+  // as a graph: the flat form's two arms are left out - they decide nothing G4
+  // or G7 touches, and took about 50 of the test's 57 s with them. Kept apart
+  // from the fourteen constructed positions (SolverTallies of its own), whose
+  // baselines and floors stay theirs.
+  SolverTallies all;
+  DfpnCheckOptions options;
+  options.nodes = 500'000;
+  std::size_t roots = 0;
+  for (const bool after_shift : {true, false}) {
+    RuleOptions rules;
+    rules.moves_after_shift = after_shift;
+    DfpnChecker checker(options);
+    for (const t5d_test::solver::Named& n : t5d_test::solver::graph_decided(rules)) {
+      REQUIRE_EQ(n.state.mandatory_count(), 2);
+      for (const t5d_test::solver::Arm& arm : t5d_test::solver::arms(t5d_test::solver::Graphs::All)) {
+        if (arm.split == TurnSplit::Flat) continue;
+        const std::optional<SolverClaim> root =
+            solver_against_dfpn(n.state, arm, 20000, checker, all.tally_of(arm), all.runs_of(arm));
+        if (!root.has_value()) std::fprintf(stderr, "  %s under the %s: the root is not solved\n", n.name, arm.name);
+        REQUIRE(root.has_value());
+        if (t5d::tools::to_string(*root) != n.claim) {
+          std::fprintf(stderr, "  %s under the %s: the root's claim %s, not %s\n", n.name, arm.name,
+                       t5d::tools::to_string(*root).c_str(), n.claim);
+          CHECK(false);
+        } else {
+          ++roots;
+        }
+      }
+    }
+  }
+  CHECK_EQ(roots, std::size_t{2 * 4 * 4});  // both readings, four positions, four arms
+  report("graph-decided, three arms", all.tally, all.runs);
+  report("graph-decided, the tree form under graph search", all.tree_graph, all.tree_graph_runs);
+  CHECK(all.tally.contradictions.empty() && all.tree_graph.contradictions.empty());
+  CHECK(all.tally.certificate_failures.empty() && all.tree_graph.certificate_failures.empty());
+  CHECK(all.tally.losses > 0 && all.tally.wins > 0);
+  // G4: the tree form's graph proves losses through inherited nodes - and
+  // no other arm has an inherited node to prove one through.
+  CHECK(all.tree_graph_runs.upper_through_local > 0);
+  CHECK_EQ(all.runs.upper_through_local, std::size_t{0});
+  CHECK(all.tree_graph_runs.path_local > 0 && all.tree_graph_runs.transposition_hits > 0);
 }
 
 TEST(mcts_df_pn_checker_flags_each_false_claim) {

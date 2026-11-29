@@ -6635,6 +6635,25 @@ edits 303-304; the MT-01/02/03 review fixes (2026-11-02) issue 409 (edit 301 cor
     forced loss, the forced draw). Its df-pn comparisons are counted in a tally of their own
     (`SolverTallies`), the other arms' baselines untouched. `engine/README.md`, "Step 2: H41's
     cross-checks".*
+    *2026-11-29, the review's fix round (`lane/engine`; the mutation pass's G2, G4 and G7):
+    the sixth arm could not be told from the plain tree form - a mutant whose "tree form,
+    graph" searches ran without the graph passed every check (G2) - and two halves of the
+    solver's bounds that only graph search has were held by no test: a path-local (inherited)
+    child bounding its parent from above, so a loss or a draw proven through an ungated move
+    (G4: on the fourteen positions every defending move fires a gate - one board's moves all
+    shift the present - so no proof ran through one), and a transposed child (reached first
+    by another parent) raising its parent's lower bound (G7). Now: the arm's searches are
+    held to their graph features - path-local nodes and transposition hits above floors from
+    their own baseline (constructed: 580 and 44; every ruleset: 17,372 and 5,252), and no
+    other arm with a path-local node; and positions that make G4 and G7 matter were built - a
+    seeded random search over 4x4 set-ups of two mandatory boards (1,500 positions; under the
+    G4 mutant 196 of them lost the tree form graph's root claim, under the G7 mutant 89 lost
+    the graph arms' while the trees kept theirs) gave four, `graph_decided()` in
+    `test_solver_refs.hpp` - two losses proven through path-local nodes and two kings-only
+    wins in 3 that decide both - held under both Q4 readings by the ply split and the tree
+    form, each as a tree and as a graph, every claim held by df-pn and every proof certified
+    by E4 (`mcts_solver_proves_through_path_local_nodes_and_transpositions`; the flat form's
+    arms left out: they decide nothing either mutant touches).*
 401. **The offline cross-check over 6b's 805 roots is not run: their records are only under
     `oracles/`** (§11.4's "above 100 boards, proofs come only from the search's solver";
     the brief's MT-01 item 4). `t5d-solver-check` reads records from its command line, as

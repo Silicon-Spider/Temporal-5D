@@ -10,6 +10,33 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - The tree form under graph search held to its graph features, and positions whose proofs turn on them (mutants G2, G4, G7)
+
+The review's mutation pass found that the solver tests' sixth arm ("tree form, graph") could
+not be told from the plain tree form (G2: with the graph switched off for it, every check
+passed), and that two halves of the solver's bounds only graph search has decided nothing any
+test read: a path-local child bounding its parent from above (G4: a loss or draw proven through
+an inherited node - never on the fourteen constructed positions, whose defending moves all fire
+a gate) and a transposed child raising its parent's lower bound (G7).
+
+- `engine/tests/test_mcts.cpp`: `SolverRuns` counts each arm's path-local nodes, transposition
+  hits and upper bounds resting on a path-local child; `check_tree_form_graph` holds the arm to
+  path-local nodes and transposition hits above floors from its own baseline (constructed 580
+  and 44, every ruleset 17,372 and 5,252, at the other floors' margin) and every other arm to
+  none of the first. `mcts_solver_proves_through_path_local_nodes_and_transpositions` (new): the
+  four positions of `graph_decided()` under both Q4 readings, the ply split and the tree form,
+  each as a tree and as a graph - every root solved with its claim, every claim held by df-pn,
+  every proof certified by E4, and the tree form graph's losses resting on path-local children.
+- `engine/tests/test_solver_refs.hpp`: `graph_decided()` - two losses (in 2 and in 4) and two
+  kings-only wins in 3 on two mandatory 4x4 boards, found by a seeded random search over 1,500
+  such set-ups: under the G4 mutant 196 of them lost the tree form graph's root claim, under the
+  G7 mutant 89 lost the graph arms' while the trees kept theirs; the four chosen decide G4, and
+  the two wins G7 as well.
+- `docs/BUILD_LOG.md` issue 400 (e), `engine/README.md` ("Step 2: H41's cross-checks").
+
+Spec: section 15.4's "solved bounds" clause and register H41 (the solver's cross-check against
+df-pn) - its coverage, not its claim; no edit.
+
 ### 2026-11-29 - `evalrate`'s per-game parts, its budget's clock and the evaluator's part timers held by tests (mutants P4, P11, P13, P14, P15)
 
 The review's mutation pass found five survivors in the input-assembly breakdown and the
