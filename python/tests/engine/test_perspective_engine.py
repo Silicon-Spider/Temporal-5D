@@ -33,9 +33,9 @@ from t5d.net.cache import CacheConfig, CachedEvaluator, reference_output, viewed
 from t5d.net.heads import SQUARE_LABELS
 from t5d.net.state import OWNER_OURS, RELATION_IDS, mirror_tokens
 from tests.engine.helpers import ENGINE_VARIANTS, RECORDS, requires_engine
+from tests.net.test_cache import _close  # section 15.2's first row: every output, 2e-5 absolute (BUILD_LOG issue 279)
 from tests.net.test_perspective import (
     VALUE_HEADS,
-    _close,
     assert_mirrored,
     assert_other_perspective_anchor,
     dense_passes,

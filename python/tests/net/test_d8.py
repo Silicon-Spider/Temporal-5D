@@ -25,6 +25,7 @@ after the shift: ``tests/engine``.
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import replace
 
 import numpy as np
@@ -35,6 +36,8 @@ from t5d.net import NetConfig, build_model, collate, parameter_breakdown, permut
 from t5d.net.cache import CacheConfig, CachedEvaluator, board_ident, reference_output
 from t5d.net.heads import global_register_pool, square_pool
 from t5d.net.state import OWNER_NONE, OWNER_OURS, OWNER_THEIRS, TOKEN_BOARD_REGISTER, TOKEN_GLOBAL_REGISTER, TOKEN_PAD, TOKEN_SQUARE
+from tests.net.test_cache import HEAD_ATOL, MET
+from tests.net.test_cache import _close as _close_every_output
 
 
 def shifted(state, legal: bool | None = True):
@@ -294,14 +297,21 @@ def test_the_configuration_is_validated():
 # --- section 15.2: dense and cached agree with the new input --------------------------------------
 
 
-def _close(a, b, atol_trunk=2e-5, atol=1e-4):
-    assert torch.allclose(a.trunk, b.trunk, atol=atol_trunk), float((a.trunk - b.trunk).abs().max())
-    assert torch.allclose(a.value_logits, b.value_logits, atol=atol)
-    v = a.move_valid
-    assert torch.allclose(a.policy_logits[v], b.policy_logits[v], atol=atol)
-    assert torch.allclose(a.submit_raw, b.submit_raw, atol=atol)
-    assert torch.equal(torch.isinf(a.submit_logits), torch.isinf(b.submit_logits))
-    assert torch.allclose(a.action_log_probs()[a.action_valid()], b.action_log_probs()[b.action_valid()], atol=atol)
+def _close(a, b):
+    """Section 15.2's first row with D8's action: every output of the two evaluations within
+    ``test_cache.py``'s FP32 bounds (its ``_close``: the trunk and every head, the submit logits'
+    masked entries equal - 2e-5, absolute, on the largest difference), and D8's one distribution
+    over the decision's actions - the moves and, where legal, submit - on the same legal actions,
+    its log-probabilities within the same head bound (kept in ``test_cache.MET`` with the heads).
+    Until 2026-11-29 ``torch.allclose`` with its relative term, the heads at 1e-4 and four of them
+    alone (BUILD_LOG issue 279)."""
+    _close_every_output(a, b)
+    valid = a.action_valid()
+    assert torch.equal(valid, b.action_valid()), "the legal actions"
+    d = float((a.action_log_probs()[valid] - b.action_log_probs()[valid]).abs().max()) if valid.any() else 0.0
+    met = MET["close"][os.environ.get("PYTEST_CURRENT_TEST", "").split("::", 1)[0]]
+    met["heads"] = max(met["heads"], d)
+    assert d <= HEAD_ATOL, ("action_log_probs", d)  # a NaN difference fails here too
 
 
 @pytest.mark.parametrize("global_regs", [16, 0])

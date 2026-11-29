@@ -9,8 +9,18 @@ Protocol (section 15.2): random weights at realistic initialisation scale, sever
 tolerances matched to the arithmetic, adversarial constructions. FP32 paths agree to the
 last bits that their different summation orders allow (measured on the finished v1,
 2026-11-28, every geometry: at most 2.4e-6 on the unit-scale trunk output at 2 layers and
-3.3e-6 at the v1's 16, so 2e-5 is asserted), and paths that compute the same thing in the
-same order are compared bitwise. The BF16 and FP8 tests run 2 layers on every geometry.
+3.3e-6 at the v1's 16, and 1.7e-6 and 2.0e-6 on the heads' outputs), so 2e-5 is asserted on
+both (``_close``: ``TRUNK_ATOL``, ``HEAD_ATOL``), as an absolute bound on the largest
+difference - 6.0x the trunk's largest gap and 9.9x the heads'. (Until 2026-11-28 the heads'
+bound was 1e-4, 49x their largest gap, and both bounds carried ``torch.allclose``'s relative
+term: BUILD_LOG issue 279.) The tests' own runs meet those figures - 3.34e-6 and 2.03e-6 over
+this file, every head counted - and every other file that calls ``_close`` stays at 1.9e-6 or
+under on the trunk and 2.4e-6 on the heads (``test_turn_refresh.py``'s heads, 2.38e-6: 8.4x)
+(2026-11-29; ``MET["close"]``; ``docs/MEASUREMENTS.md`` has each file's). Paths that
+compute the same thing in the same order are compared bitwise. FP32 at the v1's 16 layers is
+asserted on every geometry
+(``test_cached_equals_one_full_pass_at_full_depth_on_every_geometry``, slow).
+The BF16 and FP8 tests run 2 layers on every geometry.
 Re-measured on the v1 (2026-11-28; every geometry, seeds 0-2 at 2 layers, and at 16 layers
 seeds 0-1 in BF16, seed 0 in FP8), the largest over both depths: BF16 cached against the BF16
 full pass, RMS 2.0e-3 / max 1.4e-2 on the trunk, 1.4e-3 on value logits, 9.7e-3 on policy
@@ -37,6 +47,7 @@ share, so ``test_status_biases_below_a_refreshed_anchor`` checks it against an o
 from __future__ import annotations
 
 import dataclasses
+import os
 
 import numpy as np
 import pytest
@@ -58,6 +69,28 @@ GEOMETRIES = {
     "registers_4_0": dict(n=12, kw=dict(n_timelines=3, regs_per_board=4, global_regs=0)),
 }
 R1, R2 = "past_and_epoch_history", "causal_past"
+
+#: FP32 tolerances of two paths that compute one function in different summation orders (``_close``;
+#: the module docstring has the figures they are sized from), absolute, on the largest difference:
+#: the unit-scale trunk output, and every head's output.
+TRUNK_ATOL = 2e-5
+HEAD_ATOL = 2e-5
+
+#: What the tests met, for the figures the docstrings and ``docs/MEASUREMENTS.md`` state (printed at
+#: this module's end under ``-s``; a session that ran other files first has theirs too):
+#: ``"close"`` - the largest trunk and head differences ``_close`` compared, by the test file that
+#: called it; ``"fp8 rounding"`` - what each case of the exact FP8 rounding test met.
+MET: dict[str, dict] = {"close": {}, "fp8 rounding": {}}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _report_what_was_met():
+    yield
+    print("\ntest_cache._close, the largest differences met, by calling file:")
+    for name, gaps in sorted(MET["close"].items()):
+        print(f"  {name or '(outside pytest)'}: trunk {gaps['trunk']:.2e}, heads {gaps['heads']:.2e}")
+    for case, met in MET["fp8 rounding"].items():
+        print(f"  fp8 rounding {case}: {met}")
 
 
 def _model(seed: int = 0, dtype: str = "fp32", layers: int = 2, **flags):
@@ -87,17 +120,32 @@ def _random_moves(u: Multiverse, rng: np.random.Generator, n: int, jump_prob: fl
     return moves
 
 
-def _close(a, b, atol_trunk=2e-5, atol=1e-4, what=""):
-    """Every output of two evaluations, FP32 tolerance."""
-    assert torch.allclose(a.trunk, b.trunk, atol=atol_trunk), (what, float((a.trunk - b.trunk).abs().max()))
+def _close(a, b, atol_trunk=TRUNK_ATOL, atol=HEAD_ATOL, what=""):
+    """Every output of two evaluations, FP32 tolerance: the largest difference of the trunk output
+    within ``atol_trunk`` and of every head's output within ``atol`` - absolute bounds (until
+    2026-11-28 ``torch.allclose``, whose default relative term added 1e-5 of each value to the
+    bound, and 1e-4 on the heads against gaps measured at 2.4e-6 at most). The largest differences
+    compared are kept in ``MET["close"]`` under the calling test's file."""
+    met = MET["close"].setdefault(os.environ.get("PYTEST_CURRENT_TEST", "").split("::", 1)[0], {"trunk": 0.0, "heads": 0.0})
+
+    def check(x, y, tol, name, kind="heads"):
+        assert x.shape == y.shape, (what, name, tuple(x.shape), tuple(y.shape))
+        d = float((x - y).abs().max()) if x.numel() else 0.0
+        met[kind] = max(met[kind], d)
+        assert d <= tol, (what, name, d)  # a NaN difference fails here too
+
+    check(a.trunk, b.trunk, atol_trunk, "trunk", "trunk")
     names = ("value_logits", "wdl_logits", "moves_left_log", "short_term", "value_error", "effort_logits", "board_logits")
     for name in (*names, "submit_raw"):  # the submit readout before its mask: finite everywhere
-        assert torch.allclose(getattr(a, name), getattr(b, name), atol=atol), (what, name)
+        check(getattr(a, name), getattr(b, name), atol, name)
     for name in ("submit_logits", "soft_submit_logits", "optimistic_submit_logits"):  # -inf where masked, on both
-        if getattr(a, name) is None:
-            assert getattr(b, name) is None, name
+        x, y = getattr(a, name), getattr(b, name)
+        if x is None:
+            assert y is None, name
             continue
-        assert torch.allclose(getattr(a, name), getattr(b, name), atol=atol), (what, name)
+        finite = torch.isfinite(x)
+        assert torch.equal(finite, torch.isfinite(y)) and torch.equal(x[~finite], y[~finite]), (what, name, "the masked entries")
+        check(x[finite], y[finite], atol, name)
     for name, valid in (
         ("policy_logits", a.move_valid),
         ("soft_policy_logits", a.move_valid),
@@ -107,11 +155,11 @@ def _close(a, b, atol_trunk=2e-5, atol=1e-4, what=""):
         if getattr(a, name) is None:
             assert getattr(b, name) is None, name
             continue
-        assert torch.allclose(getattr(a, name)[valid], getattr(b, name)[valid], atol=atol), (what, name)
+        check(getattr(a, name)[valid], getattr(b, name)[valid], atol, name)
     sq = a.square_mask
-    assert torch.allclose(a.square_logits[sq], b.square_logits[sq], atol=atol), what
+    check(a.square_logits[sq], b.square_logits[sq], atol, "square_logits")
     bv = a.board_valid  # D2's flat head: every real board's leave logit
-    assert torch.allclose(a.leave_logits[bv], b.leave_logits[bv], atol=atol), (what, "leave_logits")
+    check(a.leave_logits[bv], b.leave_logits[bv], atol, "leave_logits")
 
 
 def _identical(a, b) -> bool:
@@ -127,6 +175,71 @@ def _gaps(a, b) -> dict[str, float]:
         "value": float((a.value_logits - b.value_logits).abs().max()),
         "policy": float((a.policy_logits[a.move_valid] - b.policy_logits[b.move_valid]).abs().max()),
     }
+
+
+# --- the shared helper's own strictness ---------------------------------------------------------------
+
+#: Every output ``_close`` compares (the trunk at ``TRUNK_ATOL``, the rest at ``HEAD_ATOL``).
+CLOSE_OUTPUTS = (
+    "trunk",
+    "value_logits",
+    "wdl_logits",
+    "moves_left_log",
+    "short_term",
+    "value_error",
+    "effort_logits",
+    "board_logits",
+    "submit_raw",
+    "submit_logits",
+    "soft_submit_logits",
+    "optimistic_submit_logits",
+    "policy_logits",
+    "soft_policy_logits",
+    "optimistic_logits",
+    "opp_reply_logits",
+    "square_logits",
+    "leave_logits",
+)
+
+
+@pytest.fixture(scope="module")
+def every_output():
+    """One evaluation with every output ``_close`` compares built and populated: D4's reply head and
+    D9's optimistic policy on, and a legal submit (the present shifted, T5), so that each submit logit
+    is finite."""
+    model = build_model(NetConfig(trunk_dtype="fp32", n_layers=1, opp_reply=True, optimistic_policy=True), seed=0).eval()
+    s = synthetic_state(1, 6, n_timelines=2)
+    s = dataclasses.replace(s, acting_player=1 - s.player_to_move, submit_possible=True, submit_legal=True)
+    out = model(collate([s]), return_trunk=True)
+    assert all(getattr(out, name) is not None for name in CLOSE_OUTPUTS)
+    assert bool(out.opp_move_valid.any()) and bool(torch.isfinite(out.submit_logits).all())
+    return out
+
+
+def _moved(out, name: str, delta: float):
+    """``out`` with one value of ``name`` that ``_close`` compares - a candidate move's, a real square's
+    or board's, a finite submit logit - moved by ``delta``."""
+    x = getattr(out, name).clone().contiguous()
+    masks = {"policy_logits": out.move_valid, "soft_policy_logits": out.move_valid, "optimistic_logits": out.move_valid}
+    masks |= {"opp_reply_logits": out.opp_move_valid, "square_logits": out.square_mask, "leave_logits": out.board_valid}
+    mask = torch.isfinite(x) if name.endswith("submit_logits") else masks.get(name)
+    if mask is None:
+        x.view(-1)[0] += delta
+    else:
+        x[tuple(mask.nonzero()[0])] += delta
+    return dataclasses.replace(out, **{name: x})
+
+
+@pytest.mark.parametrize("name", CLOSE_OUTPUTS)
+def test_close_fails_what_its_bounds_exclude(every_output, name, monkeypatch):
+    """``_close``'s strictness, pinned (the review of 2026-11-29, L-1): its bounds are absolute, so one
+    value of the trunk or of any head 5e-5 off fails - as the old helper (1e-4 on the heads, and
+    ``torch.allclose``'s relative term on every bound) would not, nor a helper loosened back to it -
+    and 1e-6 off passes. Each output it compares, in turn."""
+    monkeypatch.setitem(MET, "close", {})  # the moved values are no gap a test met
+    _close(every_output, _moved(every_output, name, 1e-6))
+    with pytest.raises(AssertionError, match=f"'{name}'"):
+        _close(every_output, _moved(every_output, name, 5e-5))
 
 
 # --- (a) cached = one full pass --------------------------------------------------------------------
@@ -294,6 +407,32 @@ def test_cached_equals_one_full_pass_at_full_depth():
         if move is not None:
             node = tree.child(node, move)
         _close(tree.evaluate(node), reference_output(model, node.state), what=move)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("geometry", list(GEOMETRIES))
+def test_cached_equals_one_full_pass_at_full_depth_on_every_geometry(geometry):
+    """(a) at the v1's 16 layers on every geometry, FP32, at ``test_cached_equals_one_full_pass``'s
+    bounds - the depth the network ships with, on the adversarial constructions (a probe run once
+    until 2026-11-28; the test above holds one larger position). Each geometry's first seed of the
+    2-layer test, under the default readings (lineage; the causal past): along a random 6-move path
+    every node's cached evaluation against one full block-causal pass, and, in a store of its own,
+    the refreshed root against the dense pass (C3). The other three combinations of readings - the
+    creation reading, C20's past-and-epoch-history reading, and both - are asserted at 2 layers
+    (``test_cached_equals_one_full_pass``) and were probed at 16 on 2026-11-28, not asserted
+    (``docs/MEASUREMENTS.md``, "Section 15.2's network rows on the finished v1")."""
+    seed = list(GEOMETRIES).index(geometry) * 4
+    model = _model(seed, layers=16)
+    root = _root(geometry, seed)
+    tree = SearchTree(CachedEvaluator(model), root)
+    node = tree.root
+    for move in [None, *_random_moves(root, np.random.default_rng(seed), 6)]:
+        if move is not None:
+            node = tree.child(node, move)
+        _close(tree.evaluate(node), reference_output(model, node.state), what=(geometry, seed, move))
+    refreshed = SearchTree(CachedEvaluator(model, CacheConfig(root_refresh=True)), root)
+    dense = model(collate([root.state()]), scope="dense", return_trunk=True)
+    _close(refreshed.evaluate(refreshed.root), dense, what=(geometry, seed, "the refreshed root"))
 
 
 # --- (b) supersession recompute: no path dependence ---------------------------------------------
@@ -597,7 +736,14 @@ def test_fp8_cache_equals_the_fp8_network_at_fp32_resolution():
     flip: on Linux CI one flip moved a logit by 1.3e-3 (FP32 summation order differs by
     platform). The trunk's RMS is what discriminates - a frozen board reading its own K/V
     unquantised (mutant M14) gives trunk RMS 7.6e-3 (19x the bound), value 3.5e-3, policy
-    2.4e-2."""
+    2.4e-2.
+
+    Left on the standard geometry and seeds 0-2 when the row's other tests went to every geometry
+    (2026-11-28): where the flips fall follows the FP32 summation order, and with it the thread
+    count (``docs/MEASUREMENTS.md``: one 2-layer case's policy gap was 1.9e-4 at 12 threads and
+    2.5e-3 at 8), so a flip bound measured on more cases at one thread count would not carry to
+    another machine's. The check at depth and on every geometry is the exact one below, which
+    sets no tolerance on the flips."""
     for seed in (0, 1, 2):
         model = _model(seed, frozen_kv_format="fp8")
         root, moves = _bf16_trees(seed)
@@ -616,7 +762,10 @@ def test_fp8_cache_equals_the_fp8_network_at_fp32_resolution():
 #: rounding the identity the inputs differed by at most 7.8e-7 at any layer; before the first FP8
 #: flip (always at layer 1) the scales by at most 5.1e-7 (1.7e-7 at layer 0), the inputs by 4.8e-7,
 #: and the inputs behind a first flip by 1.5e-7 (2.7e-7 absolute). 4e-6 is 5x the largest of them
-#: and 34 FP32 ulps.
+#: and 34 FP32 ulps. Over the exact test's eleven cases as pytest runs them (2026-11-29; every
+#: geometry, no autograd - ``MET["fp8 rounding"]``): the control's inputs at most 8.8e-7, the scales
+#: 5.4e-7, the inputs 5.2e-7 and those behind a first flip 1.5e-7, so the bound is 4.5x the largest;
+#: the first flip at layer 1 at every node, but at layer 2 at some of small_board's at seed 0.
 _FP32_NOISE = 4e-6
 _E4M3_MAX = 448.0
 
@@ -768,16 +917,22 @@ def _check_fp8_rounding(model, rec: _RoundingRecorder, node, rounded: list, wher
     return {"flips": flips, "first": first, **met}
 
 
+#: The exact rounding test's cases: every geometry at seed 0, and the two geometries it ran alone
+#: until 2026-11-28 (small_board, the re-run's worst case, and deep travel) at seeds 1 and 2.
+EXACT_ROUNDING_CASES = [(g, 0) for g in GEOMETRIES] + [(g, s) for g in ("small_board", "deep_travel") for s in (1, 2)]
+
+
 @pytest.mark.slow
-@pytest.mark.parametrize("geometry", ["small_board", "deep_travel"])
-def test_fp8_cache_rounds_exactly_as_the_fp8_network_at_full_depth(geometry, monkeypatch):
+@pytest.mark.parametrize(("geometry", "seed"), EXACT_ROUNDING_CASES, ids=[f"{g}-seed{s}" for g, s in EXACT_ROUNDING_CASES])
+def test_fp8_cache_rounds_exactly_as_the_fp8_network_at_full_depth(geometry, seed, monkeypatch):
     """(e), C15 at the v1's 16 layers, exact - no tolerance set on the FP8 flips (BUILD_LOG issue 278,
     the main loop's decision (c), beside test_fp8_cache_equals_the_fp8_network_at_fp32_resolution's
     2-layer bound, kept). Under the FP32 trunk the cached path and the FP8 network's forward differ
     only in summation order; at depth the FP8 rounding flips that order tips compound (4 differing
     codes at layer 1, 1.2% of the codes at layer 15 on small_board), and their gap reaches mutant M14's,
     so no output bound tells them apart. What row 11 protects is asserted instead, at every layer, on
-    every frozen board, for K and V, at every node of the tree:
+    every frozen board, for K and V, at every node of the tree - on every geometry at seed 0, and on
+    small_board and deep travel at seeds 1 and 2 as well (``EXACT_ROUNDING_CASES``):
 
     1. each path's scale is its own slice's - the board's own tokens, the layer, K or V, a head - and
        before the first flip the two scales agree to FP32 noise (``_FP32_NOISE``, relative);
@@ -792,8 +947,14 @@ def test_fp8_cache_rounds_exactly_as_the_fp8_network_at_full_depth(geometry, mon
 
     Given 1-3, a differing code straddles by arithmetic; 4's straddle guards the comparison, and its
     noise bound with 5 is what says the paths differ in summation order only. M14 (a frozen board
-    reading its own K/V unquantised) fails 3; a cache scale over every head fails 1."""
-    seed = 0
+    reading its own K/V unquantised) fails 3; a cache scale over every head fails 1.
+
+    No flip count is asserted, only that some code differs: the count follows the FP32 summation
+    order, and with it the thread count and autograd (small_board, seed 0, 12 threads: 64,502 codes
+    without autograd - how pytest runs this test, ``tests/conftest.py`` - and 43,693 with it). What
+    each case met - its count, the first layer with a flip, the largest of each noise figure, the
+    mode - is kept in ``MET["fp8 rounding"]``. The eleven cases took 224 s together on a loaded
+    machine (2026-11-29)."""
     model = _model(seed, layers=16, frozen_kv_format="fp8")
     rounded = _record_forward_rounding(monkeypatch)
     rec = _RoundingRecorder(model)
@@ -801,11 +962,18 @@ def test_fp8_cache_rounds_exactly_as_the_fp8_network_at_full_depth(geometry, mon
     root, moves = _trees(geometry, seed)
     tree = SearchTree(rec, root)
     node, total = tree.root, 0
+    met = {"flips": 0, "first": set(), "scale": 0.0, "inputs": 0.0, "first_flips": 0.0, "control": 0.0}
     for i, move in enumerate([None, *moves]):
         if move is not None:
             node = tree.child(node, move)
         tree.evaluate(node)
-        total += _check_fp8_rounding(model, rec, node, rounded, (geometry, i))["flips"]
+        found = _check_fp8_rounding(model, rec, node, rounded, (geometry, seed, i))
+        total += found["flips"]
+        met["first"].add(found["first"])
+        for name in ("scale", "inputs", "first_flips"):
+            met[name] = max(met[name], found[name])
+    met["flips"], met["grad"] = total, torch.is_grad_enabled()
+    MET["fp8 rounding"][(geometry, seed)] = met
     assert total > 0, "no FP8 code differs: the comparison saw no flip, so its straddle check went unexercised"
 
     # (5) The control: FP8 rounding the identity on both paths, everything else equal.
@@ -832,7 +1000,9 @@ def test_fp8_cache_rounds_exactly_as_the_fp8_network_at_full_depth(geometry, mon
                 for kv, (f_in, _) in enumerate(pair):
                     f = f_in[:, tok]
                     noise = float((raw[layer, kv] - f).abs().max()) / float(f.abs().max())
-                    assert noise <= _FP32_NOISE, ("control: the inputs differ beyond FP32 noise", geometry, i, b, layer, "KV"[kv], noise)
+                    where = (geometry, seed, i, b, layer, "KV"[kv])
+                    assert noise <= _FP32_NOISE, ("control: the inputs differ beyond FP32 noise", where, noise)
+                    met["control"] = max(met["control"], noise)
 
 
 @pytest.mark.parametrize("geometry", list(GEOMETRIES))

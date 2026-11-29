@@ -57,6 +57,7 @@ from t5d.net.state import (
     canonical_timeline,
     mirror_tokens,
 )
+from tests.net.test_cache import _close  # section 15.2's first row: every output, 2e-5 absolute (BUILD_LOG issue 279)
 from tests.net.test_d8 import shifted
 from tests.net.test_displacement import far_state
 
@@ -384,15 +385,6 @@ def test_square_labels_map_back_to_colours():
 
 R1, R2 = "past_and_epoch_history", "causal_past"
 CACHED_CONSTRUCTIONS = ("standard", "duplicated", "deep_travel", "even_start", "shifted_submit_legal", "size_5")
-
-
-def _close(a, b, atol_trunk=2e-5, atol=1e-4):
-    assert torch.allclose(a.trunk, b.trunk, atol=atol_trunk), float((a.trunk - b.trunk).abs().max())
-    for name in VALUE_HEADS:
-        assert torch.allclose(getattr(a, name), getattr(b, name), atol=atol), name
-    assert torch.allclose(a.policy_logits[a.move_valid], b.policy_logits[b.move_valid], atol=atol)
-    assert torch.allclose(a.board_logits, b.board_logits, atol=atol)
-    assert torch.allclose(a.leave_logits[a.board_valid], b.leave_logits[b.board_valid], atol=atol)  # D2's flat head
 
 
 @pytest.mark.parametrize("supersession", [R1, R2])

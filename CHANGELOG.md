@@ -10,6 +10,305 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Build log: the current state at section 15.2's protocol merge (lane/net)
+
+`docs/BUILD_LOG.md`: `lane/net`'s line under "Now" says the lane's extension of section 15.2's
+short rows (1, 5, 11, 15, 16, 20, 21) merged with its review's fix round, and that the lane is
+idle. The merge battery ran no engine build, engine suite, Lazy SMP test or nightly gate: the lane
+changed no engine source, and main's engine is the tree the last full battery tested (0281c70).
+CI runs the whole Python suite, slow tests included.
+
+Spec: no part of the spec describes the build log's bookkeeping.
+
+### 2026-11-29 - Section 15.2's row 21 on real positions: every head compared, not the policy and value alone (tests; the review's L-5)
+
+The review found `python/tests/engine/test_network.py`'s padded batch of nine real positions claiming
+"each position's evaluation in it is its evaluation alone" while comparing the policy and value
+logits only. It now compares every head the network returns and the trunk output over the position's
+own tokens, through `python/tests/net/test_invariance.py`'s `_alone_gaps` - every head at the test's
+1e-5, the trunk at `test_cache.py`'s 2e-5 - and `_alone_gaps` itself now takes every head (the submit,
+soft-submit and optimistic submit logits, their masked entries alike on both sides and compared where
+finite, and the optimistic and reply policies where built), so row 21's "every head" holds as written
+there too. Measured over model seeds 0-7 on the test's batch: every head 1.91e-6 at most (5.2x under
+1e-5), the trunk 1.91e-6 (10x); `test_invariance.py`'s figures unchanged. A mutant moving the WDL
+logits by 5e-5 in a batch of more than one position fails the test; re-made and reverted. No bound
+loosened; no code under test changed.
+
+Spec: section 15.2's padded-batch row (G9). No spec text describes the tests and none is proposed.
+
+### 2026-11-29 - Section 15.2's row 15: the completed-Q arm's games checked for their kind; Strategos' two timelines and each second seed's other game asserted (tests; the review's L-3)
+
+The review found that `python/tests/train/test_completed_q_arm.py` ran the row's ten games without
+checking they are the kind claimed (its mutant M7, which changes three variants and turns the seeded
+start off, passed the arm's cases), and that `test_targets._is_the_kind` asserted Strategos' 5x5
+board and unicorns but not the two timelines the docstrings claim, and nothing about a second seed's
+game being another game. `_is_the_kind` now asserts the two timelines and, for a second-seed game,
+that its record differs from its first seed's (the decisions' boards, candidates, search kind and
+choice, with the first seed's game generated again under the same target configuration); the arm's test
+calls it. M7 now fails the arm's four added-kind cases as well, and a second seed made equal to its
+first fails all seven second-seed cases; both re-made and reverted. No code under test changed.
+
+Spec: section 15.2's row 15 (I15) and its protocol ("several seeds", "every variant"). No spec text
+describes the tests and none is proposed.
+
+### 2026-11-29 - Section 15.2's row 16: an ambiguity that only moves' destinations reach, as a constructed turn (tests; the review's L-2)
+
+The review found that `train/reply_map.py`'s ambiguity is read from both ends of a reply move but
+every constructed case reached it through moves' sources too: its mutant M8c (ambiguity from the
+sources alone) passed all eight tests. `python/tests/train/test_reply_map.py` gains a turn on a custom
+5x5 position (two timelines; +0's board holds White's king alone): White plays +0's board, then jumps
+the knight from -0 onto it, branching (J6) - two new boards descend from +0's, and Black has no piece on
+either, so its replies reach them only as destinations (8 of its 13 moves). At the turn's start the map
+is ambiguous at +0's board, those 8 masked and the quiet reply inside -0 the whole target; at the
+decision point between the two moves nothing is ambiguous. Checked by the file's independent `_check`;
+M8c now fails, re-made and reverted. No code under test changed.
+
+Spec: section 15.2's row 16 (D4) and section 12.4's ambiguity ("two new boards descending from one
+board ... those replies are masked"; reading of spec issue 232); rule J6 of `docs/rules/README.md`. No
+spec text describes the tests and none is proposed.
+
+### 2026-11-29 - The shared FP32 helpers pinned; the step API's helper compares the per-board logits and fails a NaN (tests; the review's L-1, L-6)
+
+The review found nothing that would notice a later edit loosening `test_cache._close` or
+`test_cached_variants._evals_close` (its mutant M1, the relative term put back, passed every test), and
+that `_evals_close` left the flat form's per-board logits uncompared and, through numpy's
+`assert_allclose`, passed two NaNs in one place. `python/tests/net/test_cache.py` gains
+`test_close_fails_what_its_bounds_exclude`: on one evaluation with every compared output built (D4's
+reply head and D9's optimistic policy on, a legal submit), each of the 18 outputs `_close` compares is
+moved by 5e-5 in one value - `_close` must fail, naming it - and by 1e-6 - it must pass.
+`python/tests/engine/test_cached_variants.py` gains the same for `_evals_close` (its seven arrays and
+scalars, on a hand-made evaluation) and a test that a NaN in any array fails on either side or both,
+per-board logits given on one side only fail, and a scalar's NaN (the contract's "none given") passes
+on both sides and fails on one. `_evals_close` now compares `board_logits` at the same 2e-5 and requires
+every array finite. Measured over its four callers, each run whole: the per-board logits 5.96e-7 at most
+(34x); the other figures unchanged. Loosened copies of the helpers - a relative term, the old 1e-4, the
+NaN check removed - fail the new tests (re-made and reverted). No bound loosened; no code under test
+changed.
+
+Spec: section 15.2's rows 1 and 4-7 and its protocol's "tolerances matched to the arithmetic"; D2's
+flat form (the per-board logits). No spec text describes the tests and none is proposed.
+
+### 2026-11-29 - Section 15.2's row 5: the refresh fork on 3x3, 4x4, 6x6 and 7x7 boards; the module's record of what waits on the engine corrected (tests; the review's M-3)
+
+The review found row 5's board-size shortfall recorded as blocked by the engine when it is test-only
+work: the search-tree fixture's synthetic positions take any board size, and only the engine-variant
+part of the row waits on node refreshes in the engine (issue 271).
+`python/tests/net/test_fork_protocol.py` gains roots on 3x3, 4x4, 6x6 and 7x7 boards (`BOARD_SIZES`,
+drawn as `test_cache.py`'s geometries are) - with the 8x8 and 5x5 of its five geometries, every square
+size the rulebook's variants use - at the file's seeds (0-2), under both C20 readings and both parent
+epochs: 36 cases (was 20), 108 forks (was 60). Per commit the four sizes run under the default reading
+(16 s here); the other reading and the other parent are `slow` (the new cases 69 s in all). Every fork's
+siblings stay bitwise unchanged and every forked node within `_close` (trunk 1.47e-6, heads 1.43e-6 over
+the file - 14x under 2e-5). The module docstring now says the board sizes never waited on the engine
+and only the engine-variant part does. No bound loosened; no code under test changed.
+
+Spec: section 15.2's row 5 (C3a) and its protocol ("adversarial constructions", "non-standard board
+sizes"); B15 (board geometry). No spec text describes the tests and none is proposed.
+
+### 2026-11-29 - Section 15.2's row 21: the BF16 arm checks the precision it ran at; the test's own mutant check names its assertion (tests; the review's M-2, L-4)
+
+The review found that row 21's BF16 bounds pass a padded batch computed at another precision: its
+mutant M4b (a BF16 network running a batch of more than one position in FP32, a position alone in
+BF16) stayed inside all five, since BF16's whole distance from FP32 is the size of the noise they
+bound. `python/tests/net/test_invariance.py`'s BF16 cases (2 layers, seeds 0-2, and the 16-layer one)
+now also measure each member's trunk output against the FP32 network of the same seed evaluating the
+position alone - for the member in the batch and for the position alone - and require both at BF16's
+distance: the batch's above 5e-4 and the two within a factor of 1.25 of each other
+(`BF16_PRECISION`). Sized from a probe over the row's batches (model seeds 0-9 at 2 layers, 0-2 at 16):
+BF16's distance 1.92e-3 at the least, the ratio 1.017 at most, the FP32 batch's distance 2.7e-7 - the
+floor 3.8x under the first and 1,800x over the last, the factor 15x the largest departure from 1. Re-made
+and reverted: M4b now fails all four BF16 cases, as do every BF16 forward in FP32 (M4c) and the reverse
+of M4b (M4d). And the test's built-in mutant check (padding tokens as keys) asserts the failure it
+expects - `match="outside PADDED_BOUNDS"`, the bounds' assertion now named - not any AssertionError
+(L-4). The five bounds are unchanged; no code under test changed.
+
+Spec: section 15.2's padded-batch row (G9) and its protocol ("tolerances matched to the arithmetic");
+register G1 (the BF16 trunk). No spec text describes the tests and none is proposed.
+
+### 2026-11-29 - Section 15.2's row 1: the two copies of the old cached-path helper moved to the shared one (tests; the review's M-1)
+
+The review of the seven-row extension found row 1's cached-against-reference comparisons held at
+2e-5 only through `test_cache.py`'s `_close`: two copies of the old helper - `torch.allclose` with its
+relative term, 1e-4 on the heads, a subset of the heads - stayed in `python/tests/net/test_d8.py` and
+`python/tests/net/test_perspective.py`, and three more files called them (`test_turn_state.py`,
+`tests/engine/test_perspective_engine.py`, `test_leave.py`). Measured first with the old helpers in
+place (every output recorded, nothing asserted), then changed: `test_perspective.py`'s copy is gone and
+its callers import `test_cache._close` (absolute, 2e-5 on the trunk and on every head); `test_d8.py`'s
+`_close` calls it and keeps what its copy compared beyond it, D8's action log-probabilities on the same
+legal actions, at the same 2e-5. In `test_leave.py` the cached leave logits' separate 1e-4 check is
+dropped (`_close` compares them at 2e-5), and the step API's leave logits (`CachedNetworkEvaluator`
+against `NetworkEvaluator`, `np.allclose` at 1e-4) are held to 2e-5, absolute, both sides finite.
+Largest gaps, each file run whole: trunk 1.91e-6 and heads 1.43e-6 (`test_d8.py`) - 10x and 14x under
+the bounds; the step API's leave logits 2.1e-7 (56x over seeds 0-7). Issue 279 lists every caller with
+its gap and margin; MEASUREMENTS' row-1 table gains the five files. No bound loosened; no code under test
+changed.
+
+Spec: section 15.2's row 1 (C2, C17, C19-C21) and its protocol's "tolerances matched to the
+arithmetic"; register A6, A7, D2 and D8 (the comparisons' subjects). No spec text describes the tests
+and none is proposed.
+
+### 2026-11-29 - Section 15.2's row 16: a jump between two present boards, a rewinding branch and a J6 twin as constructed turns (tests; build log)
+
+The row's words are "on constructed turns with travel"; three of the travel cases were met by random
+play only (the re-audit; the audit's optional item since 2026-11-02).
+`python/tests/train/test_reply_map.py` constructs them on its Two Timelines record, each checked by the
+file's independent `_check`: a jump from one present board onto the other timeline's playable board
+(J4: no branch, the one move meets both boards' obligations; the opponent's two new boards map each to
+its own, and a reply that takes the knight maps onto a square that was empty at the decision point); a
+rewinding branch (the present moves back from T3 to T1, the other present board is left unplayed, the
+reply maps onto the history board the branch was made from); and that jump's J6 twin (the same move
+text is non-branching at the turn's start and branching once its target board has been played: at the
+turn's start the map is ambiguous at that board and one played reply of three survives, at the decision
+point between the two moves nothing is ambiguous). No code under test changed.
+
+With it, the records of the seven rows: MEASUREMENTS' entry gains its run times and what the non-slow
+suite gained; `docs/BUILD_LOG.md` gains the session's log entry and `lane/net`'s line under "Now".
+
+Spec: section 15.2's row 16 (D4); rules J4 and J6 of `docs/rules/README.md`. No spec text describes the
+tests and none is proposed; the build log's bookkeeping is described by no part of the spec.
+
+### 2026-11-29 - Section 15.2's row 15: a second game seed for every arm, and games that differ in kind (tests)
+
+The re-audit found the row (targets re-derived from stored records = the targets written at
+generation, I15) on Standard and Two Timelines alone, one game seed an arm.
+`python/tests/train/test_targets.py`: `GAMES` gains a second seed for each of the four arms and four
+games chosen to differ in kind - a 4x4 board (Very Small - Open, the ply split), a turn-zero board
+(Standard - Turn Zero, the tree form), fairy pieces on two 5x5 timelines (Misc - Timeline Strategos'
+unicorns, the flat form), and a game seeded from a stored position whose second timeline was made by
+travel (I22's seeded starts, the branching record after four actions). 36 cases, was 12: every game
+under each of the three target configurations, the added games non-slow under the default one and
+`slow` under the other two; each added game asserts it is the kind it was chosen for.
+`python/tests/train/test_completed_q_arm.py`: the arm's re-derivation test runs ten of the games (was
+three); PCR's mix of full and cheap searches stays asserted on the three it ran before. Every target
+array is compared bit for bit, as before. On this machine the games hold up to 16 timelines, 35 boards
+and 14 branching moves (MEASUREMENTS' entry has each game's; an observation, not asserted). No code
+under test changed.
+
+Spec: section 15.2's row 15 (I15) and its protocol ("several seeds", "every variant"); no spec text
+describes the tests and none is proposed.
+
+### 2026-11-29 - Section 15.2's row 5: both parent epochs on every seed of the fork protocol (tests)
+
+`python/tests/net/test_fork_protocol.py` ran the refresh fork under a causal parent epoch on seeds 0
+and 2 and under a root-refreshed one on seed 1 alone (`root_refresh = bool(seed % 2)`; the re-audit's
+finding). Each seed now runs both parents: the original assignment stays non-slow ("parent-by-seed")
+and the other parent of each seed is a `slow` case ("other-parent") - 20 cases and 60 forks, was 10 and
+30, on the five adversarial geometries under both C20 readings. The module docstring now says what the
+row cannot be run on: an engine variant, since the engine's search has no refresh ladder and its
+evaluator refuses node refreshes (issue 271) - a fork exists only in the search-tree fixture, on
+synthetic positions. Measured through the tightened `_close`: trunk 1.47e-6, heads 1.31e-6 against 2e-5
+(MEASUREMENTS' entry). No code under test changed.
+
+Spec: section 15.2's row 5 (C3a) and its protocol ("several seeds", "every variant"); no spec text
+describes the tests and none is proposed.
+
+### 2026-11-29 - Section 15.2's row 11 on every geometry: the cache under the FP8 projections, and the exact FP8 rounding test; the "grad mode" remark corrected (tests, MEASUREMENTS)
+
+The re-audit found row 11's FP8-projections leg - the clause the 2026-11-15 review added to the row -
+on one model seed and the standard geometry, and the exact 16-layer rounding test on two geometries at
+one seed. `python/tests/net/test_quant.py`: the two cache tests
+(`test_the_cache_takes_linear_only_fp8_and_refuses_quantised_attention`,
+`test_the_cache_with_fp8_frozen_kv_and_fp8_projections`) run every geometry of `test_cache.py` under
+model seeds 0-2, 21 cases each, at their bounds of 2026-10-23, unchanged (trunk RMS 6e-3, value 8e-3,
+policy 6e-2); the case that ran before (standard, model seed 0, trees 0 and 1) stays non-slow and the
+other twenty are `slow`. Measured: over the tests' cases every bound holds by 2.1x or more; over model
+seeds 0-5 the narrowest margin is 1.5x (trunk RMS 3.96e-3, the register arm at seed 5, with FP8 frozen
+K/V) - FP8 rounding flips, whose place follows the thread count. `python/tests/net/test_cache.py`:
+`test_fp8_cache_rounds_exactly_as_the_fp8_network_at_full_depth` runs every geometry at seed 0 and
+small_board and deep travel at seeds 1 and 2 (eleven cases, was two), and records what each case met
+(`MET["fp8 rounding"]`); every exact assertion holds, and its FP32-noise bound (4e-6) sits 4.5x above
+the largest figure met (the control's inputs, 8.8e-7). The 2-layer flip-bound test is unchanged, and its
+docstring says why: its flips follow the thread count, and the exact test is the check at depth.
+
+`docs/MEASUREMENTS.md`, "Row 11's FP8 cache at FP32 resolution": the entry said the exact test runs in
+grad mode. It does not - `python/tests/conftest.py` runs every test not marked `grad` under
+`torch.no_grad()`. Measured both ways: small_board at seed 0 gives 64,502 differing codes without
+autograd (the test, as pytest runs it) and 43,693 with it; the entry's table of 2026-11-28 holds the
+autograd-on figures (re-made 2026-11-29: the same count and noise figures). The text is corrected in
+place, and the figures the test meets under pytest are recorded per case in MEASUREMENTS' new entry. No
+bound and no assertion turned on the mode. No code under test changed.
+
+Spec: section 15.2's row 11 (G1, G2, C15) and its protocol; no spec text describes the tests and none
+is proposed. BUILD_LOG issue 278 (the exact test) is unchanged in substance.
+
+### 2026-11-29 - Section 15.2's padded-batch row under its protocol: BF16, the adversarial geometries, three seeds, 16 layers (tests)
+
+The re-audit found the row (a position evaluated in a padded batch = the same position evaluated
+alone, G9) short on precision - no BF16 comparison, and BF16 is the shipped trunk - on geometries and
+on seeds. `python/tests/net/test_invariance.py`: `test_a_padded_batch_evaluates_each_position_as_alone`
+runs FP32 and BF16 under model seeds 0-2 at the v1's width (2 layers) on two batches a seed that mix 1
+to 18 boards and 5x5 with 8x8 boards and hold many timelines, duplicated boards and deep travel; every
+member is compared on its trunk output and on every head, and a mutant batch whose padding tokens are
+keys must fall outside the bounds. `..._at_full_depth` (slow) does the same at F1's 16 layers, FP32 and
+BF16. The FP32 bounds are the row's 1e-5 on the heads (measured at most 2.15e-6, 4.7x) and
+`test_cache.py`'s 2e-5 on the trunk (2.38e-6, 8.4x). The BF16 bounds are new - the comparison had none -
+and set by the protocol 5.5x to 6.1x above the largest gap measured over ten seeds at 2 layers and three
+at 16: trunk RMS 1.2e-2, trunk 8e-2, value 8e-3, policy 5e-2, any head 6e-2. The gaps are the size of
+the BF16 cache's distance from the live BF16 pass; the mutant misses by 7.9x to 86x the bounds.
+`python/tests/engine/test_network.py`: the batch of nine real positions is held to 1e-5, absolute (1e-4
+with `torch.allclose`'s relative term before; measured at most 1.9e-6 over eight model seeds, 5.2x).
+`python/tests/engine/test_pool.py`: the row's test at the evaluator's level runs a third model seed. The
+row still holds to tolerance, not bit for bit (issues 262, 277, 723: not re-opened), and A5's side is
+left with issue 277. MEASUREMENTS' entry has the figures. No code under test changed.
+
+Spec: section 15.2's padded-batch row (G9) and its protocol ("tolerance matched to the arithmetic");
+no spec text describes the tests and none is proposed: issue 723, with edit 406, already proposes that
+the row state its tolerance, and the figures it would state are in MEASUREMENTS.
+
+### 2026-11-29 - Section 15.2's row 1: the cached path's FP32 tolerances made what they say, the heads' tightened to 2e-5, 16 layers on every geometry (tests; issue 279)
+
+`python/tests/net/test_cache.py`'s `_close` - the comparison of every output of a cached evaluation
+with its reference, which holds row 1 and, through the eight files that import it, rows 4 to 7 -
+asserted more loosely than its numbers said. It used `torch.allclose`, whose default relative term
+adds 1e-5 of each reference value to the bound (an element of magnitude 1 was held to 3e-5, not
+2e-5), and it held every head at 1e-4 against gaps measured at 2.0e-6 - 49x, the re-audit's finding.
+It now asserts the largest absolute difference: 2e-5 on the trunk output and 2e-5 on every head
+(`TRUNK_ATOL`, `HEAD_ATOL`); a shape mismatch fails instead of broadcasting; and it keeps the largest
+gaps it compared, by calling file (`MET`, printed under `-s`). `python/tests/engine/test_cached_variants.py`'s
+`_evals_close` - the step API's comparison, called by four engine files - had the same looseness: 1e-4
+on the move, WDL and categorical logits (62x their largest gap) and `1e-4 + 1e-5 |reference|` on the
+submit logit, error and moves-left. It now holds 2e-5, absolute, on all of them (`EVALS_ATOL`, the head
+bound; no relative term) and keeps its largest gaps by calling file (`EVALS_MET`). Every file that calls
+either helper was run whole on the final code, slow tests included: `_close`'s largest gaps are trunk
+3.34e-6 (`test_cache.py`, at 16 layers; 6.0x under the bound) and heads 2.38e-6 (`test_turn_refresh.py`;
+8.4x), `_evals_close`'s logits 1.61e-6 (`test_cached_tree_form.py`; 12x) and scalars 1.35e-6
+(`test_cached_variants.py`; 15x) - each caller's in BUILD_LOG issue 279 (new) and in MEASUREMENTS'
+entry. A new slow test, `test_cached_equals_one_full_pass_at_full_depth_on_every_geometry`, asserts the
+row at the v1's 16 layers on each of the seven geometries, with the refreshed root against the dense
+pass - a probe run once before; the other three combinations of readings stay asserted at 2 layers and
+probed at 16. `python/tests/engine/test_network.py`'s cached tests use `_close` (they kept a copy of
+their own that compared the trunk, the value and the policy logits alone, the heads at 1e-4); the
+docstrings of `test_cached_variants.py` and `tests/engine/test_phase_form.py` state the tolerances as
+they are. Four local comparisons of the same kind are left at 1e-4 with their relative terms, each
+named in issue 279 with what it compares. No code under test changed.
+
+Spec: section 15.2's row 1 (C2, C17) and, through the shared helpers, rows 4 to 7 (C20, C3a, C26,
+C27); the protocol's "tolerance matched to the arithmetic". No spec text describes the tests and none
+is proposed.
+
+### 2026-11-29 - Section 15.2's A5 row on every variant the engine sets up, on 6x6 and 7x7 boards, under more seeds (tests)
+
+The re-audit of section 15.2 found the A5 row (piece-centric forward = square-centric forward with
+the non-token squares removed as keys) short on variants and seeds: its engine-position test met
+ten of the sixteen variants under one model seed, and its per-construction test ran one seed.
+`python/tests/engine/test_piece_centric_engine.py`: the positions are now the start of every variant
+the engine sets up (`ENGINE_VARIANTS`), the records, the special-move positions, random play - and
+two custom positions, because no variant the engine sets up has a 6x6 or a 7x7 board (its sixteen
+are 3x3, 4x4, 5x5 and 8x8): the rulebook's V3 rows "Simple - No Bishops" and "Simple - No Queens",
+two turns in. 29 positions (21 before); the equivalence runs under model seeds 2 and 3, in batches of
+six; a new test holds the sixteen starts by fingerprint and the board sizes at exactly 3x3 to 8x8.
+`python/tests/net/test_piece_centric.py`: the constructions gain 4x4, 6x6 and 7x7 boards (18, was 15;
+each of the six tests parametrized over them gains the three) and the equivalence on them runs three
+model seeds. Two stale docstrings corrected (the row is no longer "proposed"; the block-causal scope
+and the cached path are taken since decision 7, not refused). Measured (`docs/MEASUREMENTS.md`, the new
+entry "Section 15.2's rows 1, 5, 11, 15, 16, 20 and 21 under the protocol", whose head and conditions
+come with this change): the heads within 1.67e-6 and the trunk within 1.43e-6 of the reference - over
+six model seeds on the engine positions and five seed pairs on the constructions - against the tests'
+unchanged 1e-5 and 3e-5 (6.0x and 21x). No code under test changed.
+
+Spec: section 15.2's A5 row (register A5) and its protocol ("several seeds", "every variant"); no
+spec text describes the tests, and none is proposed.
+
 ### 2026-11-28 - Build log: the quiet-machine block paused for a restart
 
 `docs/BUILD_LOG.md`, the main loop's work items: the quiet-machine block started at main 1d09117

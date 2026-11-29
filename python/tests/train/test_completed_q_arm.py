@@ -41,7 +41,7 @@ from t5d.train.trainer import Trainer, TrainerConfig, synthetic_record
 from t5d.train.window import WindowConfig
 from tests.engine.helpers import requires_engine
 from tests.train.test_completed_q import LOGITS, _children, _decision
-from tests.train.test_targets import GAMES
+from tests.train.test_targets import GAMES, _is_the_kind, generate
 
 pytestmark = pytest.mark.grad
 
@@ -471,15 +471,38 @@ def evaluator():
     return NetworkEvaluator(build_model(NET, seed=0).eval(), max_batch=8)
 
 
+#: The re-derivation row's games under the arm (``test_targets``' ``GAMES``): D2's three forms, each
+#: under two game seeds (one until 2026-11-28), and the games that differ in kind - a 4x4 board, a
+#: turn-zero board, fairy pieces on two 5x5 timelines (a flat game), a start with a timeline made by
+#: travel.
+ARM_GAMES = (
+    "flat",
+    "ply",
+    "tree",
+    "flat_seed_b",
+    "ply_seed_b",
+    "tree_seed_b",
+    "very_small_open",
+    "turn_zero_tree",
+    "strategos_flat",
+    "branched_start",
+)
+
+
 @requires_engine
-@pytest.mark.parametrize("game", ["flat", "ply", "tree"])
+@pytest.mark.parametrize("game", ARM_GAMES)
 def test_the_arm_is_rederived_from_stored_records_as_written_at_generation(evaluator, game, tmp_path):
     """Section 15.2: "Targets re-derived from stored records = the targets written at generation" -
     with the completed-Q target on for every search: the header names the switch, the stored
-    targets and the record re-derive each other bit for bit, a cheap search has a completed-Q target
-    and no visit target, and a flat game has none."""
-    with torch.no_grad():
-        g = generate_game(evaluator, GAMES[game], net_cfg=NET, keep_positions=True, target_config=ALL)
+    targets and the record re-derive each other bit for bit, every search of a ply or tree game has
+    a completed-Q target, a cheap one no visit target, and a flat game has none. PCR's mix of full
+    and cheap searches is asserted on the three first games (a game is a few turns long: whether one
+    of its searches is cheap is its seed's draw). Each game is checked for its kind, as the row's own
+    test checks it (``test_targets._is_the_kind``: the board size, the turn-zero board, Strategos' two
+    timelines and unicorns, the seeded start; a second seed's game another record than its first
+    seed's)."""
+    g = generate(evaluator, game, ALL)
+    _is_the_kind(game, g, evaluator, ALL)
     written = read_targets(write_targets(tmp_path / "targets.npz", g.targets))
     record = read_game(write_game(tmp_path / "record.npz", g.record))
     assert record.header["target_config"]["completed_q"] == "all"
@@ -487,7 +510,7 @@ def test_the_arm_is_rederived_from_stored_records_as_written_at_generation(evalu
     assert target_differences(written, replace(rederived, reply=[])) == []  # the file keeps no reply maps
     assert target_differences(g.targets, rederived) == []
     assert len(rederived.completed_q) == len(record.decisions) > 0
-    if game == "flat":
+    if GAMES[game].split == "flat":
         assert all(d.flat for d in record.decisions) and all(c is None for c in rederived.completed_q)
         return
     settings = ALL.completed_q_settings(submit_share_of(record))
@@ -495,7 +518,8 @@ def test_the_arm_is_rederived_from_stored_records_as_written_at_generation(evalu
         assert c is not None and np.array_equal(c, completed_q_policy(d, settings))
         assert math.isclose(float(c.sum()), 1.0, abs_tol=1e-12)
     cheap = [i for i, d in enumerate(record.decisions) if not d.full_search]
-    assert cheap and all(rederived.policy[i] is None for i in cheap), "PCR (I5) mixes full and cheap searches"
+    assert all(rederived.policy[i] is None for i in cheap)
+    assert cheap or game not in ("ply", "tree"), "PCR (I5) mixes full and cheap searches"
     # the default build of the same record: everything but the completed-Q target is the same
     default = build_targets(record, BASE, positions=replay_positions(record))
     assert default.completed_q == [] and target_differences(default, replace(rederived, completed_q=[])) == []

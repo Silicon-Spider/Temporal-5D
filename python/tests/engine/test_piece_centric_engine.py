@@ -9,8 +9,10 @@ token-count tool (``t5d.engine.token_counts``).
   excepted). Promotions share their destination's token; en passant, castling and branching travel
   are covered; the window's scope over an A5 layout is refused (BUILD_LOG issue 253).
 * The evaluator (``NetworkEvaluator._fit``) converts: one finite logit per engine move in the engine's
-  order (``check_evaluation``), and the logits equal the masked A1 reference of section 15.2's
-  proposed A5 row (``tests/net/test_piece_centric.py``) on engine positions. The cached evaluator
+  order (``check_evaluation``), and the logits equal the masked A1 reference of section 15.2's A5
+  row (``tests/net/test_piece_centric.py``) on engine positions - the start of every variant the
+  engine sets up by name (all sixteen), the records', the special moves', custom 6x6 and 7x7 boards
+  (none of the sixteen has those sizes) and random play, under two model seeds. The cached evaluator
   (``CachedNetworkEvaluator._fit``) converts too, and under the cache an A5 network's leaves are its
   block-causal full pass, destination tokens on superseded boards live (decision 7; BUILD_LOG issue
   252).
@@ -37,7 +39,7 @@ from t5d.engine.netplay import PlayConfig, check_replay, network_config, play_ga
 from t5d.engine.play import random_position_game
 from t5d.net import NetConfig, build_model, collate
 from t5d.net.state import to_piece_centric
-from tests.engine.helpers import RECORDS, VARIANTS, requires_engine
+from tests.engine.helpers import ENGINE_VARIANTS, RECORDS, requires_engine
 from tests.engine.test_netplay import GATE, gate_required, requires_gate  # noqa: F401 - the gate fixture
 from tests.net.test_piece_centric import assert_conversion, assert_equivalent
 
@@ -53,6 +55,17 @@ SPECIAL = {
     "promotion": '[Board "custom"]\n[Size "4x4"]\n[Promotions "Q,R"]\n[4/P3/4/K2k:0:1:w]\n',
 }
 
+#: The board sizes no variant the engine sets up by name has - its sixteen are 3x3, 4x4, 5x5 and 8x8 -
+#: as custom positions, two turns in: the rules reference's V3 rows "Simple - No Bishops" (6x6) and
+#: "Simple - No Queens" (7x7; the notation's own example game opens 1. Nd3 / Nc5). With them the
+#: positions here hold every square size from 3x3 to 8x8.
+SIZES = {
+    "6x6": '[Board "custom"]\n[Size "6x6"]\n[Mode "5D"]\n[r*nqk*nr*/p*p*p*p*p*p*/6/6/P*P*P*P*P*P*/R*NQK*NR*:0:1:w]\n\n'
+    "1. c3 / c4\n2. Na3 / Na4\n",
+    "7x7": '[Board "custom"]\n[Size "7x7"]\n[Mode "5D"]\n[r*nbk*nbr*/p*p*p*p*p*p*p*/7/7/7/P*P*P*P*P*P*P*/R*NBK*NBR*:0:1:w]\n\n'
+    "1. Nd3 / Nc5\n2. g3 / g5\n",
+}
+
 
 def _final(text: str, **kw):
     with Game.from_pgn(text) as g:
@@ -61,14 +74,16 @@ def _final(text: str, **kw):
 
 
 def _positions(relations=ALL_RELATIONS) -> list:
-    """Real positions: variant starts, the records' and the special positions, random play with
-    branched timelines - every typed relation built; the last two random positions also with a
-    search leaf's candidate moves (the legal ones, exact - the destinations then the legal moves')."""
+    """Real positions: the start of every named variant the engine sets up (``ENGINE_VARIANTS``, all
+    sixteen - ten of them until 2026-11-28), the records', the special and the custom-size
+    positions, random play with branched timelines - every typed relation built; the last two random
+    positions also with a search leaf's candidate moves (the legal ones, exact - the destinations
+    then the legal moves')."""
     out = []
-    for name in VARIANTS:
+    for name in ENGINE_VARIANTS:
         with Game.variant(name) as g:
             out.append((g.position(relations=relations), g.snapshot()))
-    for text in list(RECORDS.values()) + list(SPECIAL.values()):
+    for text in [*RECORDS.values(), *SPECIAL.values(), *SIZES.values()]:
         out.append(_final(text, relations=relations))
     for variant, boards, seed in (("Standard", 12, 3), ("Standard - Two Timelines", 16, 5), ("Very Small - Open", 20, 3)):
         with random_position_game(variant, seed=seed, boards=boards, travel_prob=0.3) as g:
@@ -169,14 +184,32 @@ def test_the_evaluator_converts_and_keeps_the_contract(positions):
             assert np.allclose(alone.policy_logits, e.policy_logits, atol=1e-4)
 
 
-def test_the_logits_equal_the_masked_reference_on_engine_positions(positions):
-    """Section 15.2's proposed A5 row on real positions (typed relations on: B11 reads them)."""
+def test_the_positions_hold_every_variant_and_board_size(positions):
+    """What the A5 row's engine leg runs on: the first sixteen positions are the named variants'
+    starts, each once, and the boards are of every square size from 3x3 to 8x8."""
+    assert len(ENGINE_VARIANTS) == len(set(ENGINE_VARIANTS)) == 16
+    for name, (_, snap) in zip(ENGINE_VARIANTS, positions, strict=False):
+        with Game.variant(name) as g:
+            assert g.snapshot().fingerprint == snap.fingerprint, name
+    assert {(pos.state.width, pos.state.height) for pos, _ in positions} == {(n, n) for n in range(3, 9)}
+    assert len(positions) == len(ENGINE_VARIANTS) + len(RECORDS) + len(SPECIAL) + len(SIZES) + 5
+
+
+@pytest.mark.parametrize("seed", [2, 3])
+def test_the_logits_equal_the_masked_reference_on_engine_positions(positions, seed):
+    """Section 15.2's A5 row on real positions (typed relations on: B11 reads them): every named
+    variant's start, the records', the special moves', the 6x6 and 7x7 boards and random play, in
+    batches of six that mix the board sizes - under two model seeds (seed 2 alone, on ten of the
+    variants, until 2026-11-28). Measured on these 29 positions (2026-11-28; CPU, torch 2.13.0, 12
+    threads; model seeds 0-5): the heads within 1.7e-6 of the reference and the trunk within 1.4e-6,
+    so ``test_piece_centric.py``'s bounds (1e-5, 3e-5) sit 6.0x and 21x above the largest."""
     flags = dict(trunk_dtype="fp32", n_layers=2, typed_edge_bias=True)
-    m5 = build_model(NetConfig(piece_centric=True, **flags), seed=2).eval()
-    m1 = build_model(NetConfig(**flags), seed=2).eval()
+    m5 = build_model(NetConfig(piece_centric=True, **flags), seed=seed).eval()
+    m1 = build_model(NetConfig(**flags), seed=seed).eval()
     states1 = [pos.state for pos, _ in positions]
     with torch.no_grad():
-        for chunk in (states1[:6], states1[6:12], states1[12:]):
+        for start in range(0, len(states1), 6):
+            chunk = states1[start : start + 6]
             assert_equivalent(m5, m1, chunk, [to_piece_centric(s) for s in chunk])
 
 

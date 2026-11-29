@@ -836,8 +836,22 @@ pushed after every commit, taking main by merge, never rebase (re-check with `gi
   probe): every bound holds but the FP8 cache at FP32 resolution at 16 layers - attributed to rounding
   flips; decided by the main loop as (a) and (c): the 2-layer bound kept, the rounding asserted exactly
   at 16 layers (issue 278, for the user to review); row 16 left (optional) - **merged 2026-11-28**, with
-  the main loop's battery on the merged tree. The lane is idle; A5's cached-node bench run is the
-  quiet-machine block's (issue 266). **C26/C27 merged 2026-11-24** with their review fixes: the root
+  the main loop's battery on the merged tree. **Section 15.2's seven short rows, 2026-11-29** (the
+  re-audit's rows 1, 5, 11, 15, 16, 20 and 21, from main 25a6949): their tests extended under the
+  protocol - A5 on every engine variant and every board size, the padded batch in BF16 on the
+  adversarial geometries, row 11's FP8 legs on every geometry, both parent epochs for the fork, games
+  of other kinds for the targets, three constructed turns for the reply map - and row 1's shared FP32
+  comparisons made absolute at 2e-5 (issue 279); no bound loosened, no code under test changed
+  (MEASUREMENTS, "Section 15.2's rows 1, 5, 11, 15, 16, 20 and 21 under the protocol"). Seven commits,
+  pushed, for the main loop's review and merge. **Their review's fix round, 2026-11-29** (no HIGH, 3
+  MEDIUM, 6 LOW; each fixed as the main loop decided; test code and records only): row 1's two old
+  helper copies moved to the shared 2e-5 helper (issue 279 updated: every caller, gap and margin), row
+  21's BF16 arm checks the precision it ran at, row 5 on 3x3 to 8x8 boards, the shared helpers pinned
+  and `_evals_close` comparing the per-board logits, a destination-only ambiguity for row 16, the
+  completed-Q arm's games checked for their kind, every head on real positions - seven more commits,
+  pushed, for the main loop's merge - **merged 2026-11-29**, with the main loop's battery on the
+  merged tree. The lane is idle. A5's cached-node bench run is the quiet-machine
+  block's (issue 266). **C26/C27 merged 2026-11-24** with their review fixes: the root
   refresh anchored at the root leaf's input (issue 259), the phase form behind its flag, refresh
   and supersession inside a turn in the search-tree fixture, the engine path refusing node
   refreshes, the K/V store dropping past root refreshes (issue 273 resolved), the start shortcut
@@ -5891,6 +5905,98 @@ superseded or made moot says so; nothing is deleted.
       self-read is not its stored codes", ('small_board', 0, 0, 'K'), 1); the cache's stored scale
       taken over every head (`kvformat.quantise_fp8`) fails (1) - ("the cache's scale is not its own
       slice's", ('small_board', 0, 0, 'K'), 1). Section 15.2's protocol: proposed edit 419.
+279. **Row 1's shared FP32 comparison asserted a looser bound than it stated: `torch.allclose`'s
+    relative term, and 1e-4 on the heads** (§15.2's rows 1 and 4-7 and its protocol's "tolerance
+    matched to the arithmetic"; register C2, C17, C20, C3a, C26, C27; the 2026-11-28 re-audit, row 1;
+    MEASUREMENTS, "Section 15.2's rows 1, 5, 11, 15, 16, 20 and 21 under the protocol"). **Fixed
+    2026-11-29, in the tests alone; nothing for the user to rule.**
+    - **Found:** `python/tests/net/test_cache.py`'s `_close(a, b, atol_trunk=2e-5, atol=1e-4)`
+      compared every output with `torch.allclose(x, y, atol=...)`. Its default `rtol=1e-5` makes the
+      asserted bound `atol + 1e-5 |y|`: an element of magnitude 1 of the unit-scale trunk output was
+      held to 3e-5, not the 2e-5 the file's docstring and the audit state, and a larger element to
+      more. The heads were held to 1e-4 against gaps measured at 2.0e-6 (49x), with no reason given.
+      Seven other test files import the helper, so rows 4 to 7 carried the same looseness, and
+      `tests/engine/test_network.py` kept a copy of its own (the trunk, the value and the policy
+      alone, at the same bounds). `python/tests/engine/test_cached_variants.py`'s `_evals_close`, the
+      step API's helper (four engine files), had the same: 1e-4 on the logits (62x their largest gap)
+      and `1e-4 + 1e-5 |reference|` on the submit logit, error and moves-left.
+    - **Fixed:** both helpers assert the largest absolute difference, with no relative term -
+      `_close` 2e-5 on the trunk and 2e-5 on every head (`TRUNK_ATOL`, `HEAD_ATOL`), `_evals_close`
+      the same 2e-5 on its logits and scalars (`EVALS_ATOL`). Over everything that calls them the
+      bounds sit 6.0x (`_close`'s trunk), 8.4x (its heads), 12x (`_evals_close`'s logits) and 15x (its
+      scalars) above the largest gap measured. `_close` also fails a shape mismatch instead of
+      broadcasting, and `test_network.py` now imports it - eight files. Each helper keeps the largest
+      gaps it compared by calling file (`test_cache.MET`, `test_cached_variants.EVALS_MET`; printed
+      under `-s`), so the margins below can be re-read from any run.
+    - **Every caller, run whole (slow tests included) on the final code, 2026-11-28 to 2026-11-29**
+      (the development machine, 12 threads; FP32; the turn-refresh matrix files call `_close` through
+      `test_turn_refresh.py`):
+
+      | File | `_close`: trunk / heads | `_evals_close`: logits / scalars |
+      |---|---|---|
+      | `tests/net/test_cache.py` | 3.34e-6 / 2.03e-6 | - |
+      | `tests/net/test_cache_a5.py` | 1.91e-6 / 1.67e-6 | - |
+      | `tests/net/test_fork_protocol.py` | 1.47e-6 / 1.31e-6 | - |
+      | `tests/net/test_layout.py` | 1.43e-6 / 1.58e-6 | - |
+      | `tests/net/test_phase_form.py` | 1.43e-6 / 1.43e-6 | - |
+      | `tests/net/test_turn_refresh.py` | 1.91e-6 / 2.38e-6 | - |
+      | `tests/net/test_turn_refresh_matrix.py` | 1.91e-6 / 1.67e-6 | - |
+      | `tests/net/test_turn_refresh_matrix_a5.py` | 1.91e-6 / 1.67e-6 | - |
+      | `tests/engine/test_cached_variants.py` | 1.91e-6 / 1.91e-6 | 1.49e-6 / 1.35e-6 |
+      | `tests/engine/test_cached_tree_form.py` | 1.91e-6 / 1.91e-6 | 1.61e-6 / 5.4e-7 |
+      | `tests/engine/test_network.py` | 1.46e-6 / 1.19e-6 | - |
+      | `tests/engine/test_phase_form.py` | - | 1.43e-6 / 9.7e-7 |
+      | `tests/engine/test_piece_centric_engine.py` | - | 9.5e-7 / 3.6e-7 |
+
+      The narrowest margins: `_close`'s trunk 6.0x (`test_cache.py`, at 16 layers) and heads 8.4x
+      (`test_turn_refresh.py`); `_evals_close` 12x. No gap is within 10% of a bound.
+    - **The two copies, moved to the shared helper (2026-11-29, the review's fix round, M-1).** The
+      "left as they are" list, as first written, kept two copies of the old helper at 1e-4 with the
+      relative term - `tests/net/test_d8.py`'s `_close` and `tests/net/test_perspective.py`'s - and
+      undercounted their callers: three more files import them, each a row-1 comparison of the cached
+      path against its reference, so row 1 was held at 2e-5 only through `test_cache.py`'s helper. Every one now
+      compares through `test_cache._close` (absolute, 2e-5 on the trunk and on every head):
+      `test_perspective.py`'s copy is gone and its callers import the shared helper; `test_d8.py`'s
+      `_close` calls it and adds what the copy compared beyond it - the action log-probabilities (D8's
+      one distribution over the moves and submit), at the same 2e-5 on the same legal actions. Measured
+      first with the old helpers in place (a recorder of every output the shared helper compares, plus
+      the log-probabilities, nothing asserted; the stop rule met by none), then on the final code - each
+      file run whole, the same figures both times (`test_cache.MET`; 12 threads):
+
+      | File (calls; what) | Trunk / heads | Margins under 2e-5 |
+      |---|---|---|
+      | `tests/net/test_d8.py` (2; D8's action) | 1.91e-6 / 1.43e-6 | 10x / 14x |
+      | `tests/net/test_turn_state.py` (4, through `test_d8._close`; A6's counts) | 1.61e-6 / 1.43e-6 | 12x / 14x |
+      | `tests/net/test_perspective.py` (4; A7) | 1.67e-6 / 1.19e-6 | 12x / 17x |
+      | `tests/engine/test_perspective_engine.py` (1; A7 on engine positions) | 1.19e-6 / 1.07e-6 | 17x / 19x |
+      | `tests/net/test_leave.py` (1; D2's flat head) | 1.31e-6 / 9.5e-7 | 15x / 21x |
+
+      The two D8 files' heads include the action log-probabilities (1.43e-6 at most). Two more
+      comparisons in `test_leave.py` went with them: its cached leave logits at 1e-4 beside `_close`
+      (dropped: `_close` compares them at 2e-5), and the step API's leave logits
+      (`CachedNetworkEvaluator` against `NetworkEvaluator`, `np.allclose` at 1e-4 with its relative
+      term), now 2e-5, absolute, both sides finite - 2.1e-7 under the test's model seed, 3.6e-7 over
+      model seeds 0-7 (a probe; 56x). Every row-1 comparison the review named now runs through the
+      two helpers; none of them is left at 1e-4.
+    - **The helpers pinned, and `_evals_close` widened (2026-11-29, the review's L-1 and L-6).** A
+      later edit that loosened either helper would have gone unnoticed (a looser bound cannot fail a
+      correct path): `test_cache.py::test_close_fails_what_its_bounds_exclude` (each of the 18 outputs
+      `_close` compares) and `test_cached_variants.py::test_evals_close_fails_what_its_bound_excludes`
+      (its seven arrays and scalars) move one value by 5e-5 - which must fail - and by 1e-6 - which
+      must pass. `_evals_close` now also compares the flat form's per-board logits (`board_logits`,
+      given on both sides or neither: 5.96e-7 at most over its four callers, 34x), and requires every
+      array finite on both sides (`assert_allclose` had passed two NaNs in one place; a scalar's NaN,
+      the contract's "none given", must still match), tested by
+      `test_evals_close_fails_a_nan_and_a_missing_side`. The callers' other figures unchanged.
+    - **Left as they are** (not row 1; each a `torch.allclose` or `np.allclose` with its relative term,
+      at 1e-4 on the heads): `tests/net/test_layout.py` lines 362-364 (A8: the six attention
+      implementations against dense - implementation agreement, not the cached path against its
+      reference), and `tests/engine/test_piece_centric_engine.py`'s batched-against-alone policy check,
+      line 184 (A5; issue 277's drift - row 21's comparison on the piece-centric forward, at the
+      evaluator). Not measured here; each could take the same treatment.
+    - **Not measured here:** the same gaps on Linux, where FP32 summation orders differ. The bounds
+      were sized on the development machine with 6x or more to spare; CI's first run on the merged tree
+      is the check.
 <!-- A new list, so that the numbers from 140 render as written. -->
 
 140. **M22's "optional moves played" is undefined** (§8.2 "Measure first", §15.1's
@@ -12955,3 +13061,127 @@ entry changes in the same edit as its code, which the standing rule defers to up
     rounding on both paths, the self-read equal to the stored codes, every differing code straddled,
     FP32 noise to the first flip, the control). It fails M14 and a cache scale over every head, both
     re-made and reverted. Edit 419 (section 15.2's protocol). Still for the user to review.
+- **2026-11-29 - Section 15.2's seven short rows under the protocol** (`lane/net`, from main 25a6949;
+  the re-audit of 2026-11-28, rows 1, 5, 11, 15, 16, 20 and 21, each green but short of the row's
+  protocol; the stop rule - a gap within 10% of its bound, or over it - applied to every figure, and
+  met by none). The tests were written and run on 2026-11-28 to 2026-11-29 by one agent, which stopped
+  at an account limit while writing the records; a second assembled the records from its drafts and
+  outputs, checked every figure against the outputs, and committed - one commit per row, the shared
+  files staged by hunk, row 1's commit ahead of rows 21 and 11 (their tests import its constants from
+  `test_cache.py`). Every touched test file ran whole on its final text (`T5D_REQUIRE_ENGINE=1`, 12
+  threads, slow tests included); MEASUREMENTS, "Section 15.2's rows 1, 5, 11, 15, 16, 20 and 21 under
+  the protocol", has each figure and its conditions. No bound loosened; no code under test changed.
+  - **Row 20 (A5):** every variant the engine sets up, custom 6x6 and 7x7 boards from the rulebook's
+    V3 table, two model seeds, a fingerprint test of the positions; the constructions gain 4x4, 6x6
+    and 7x7 and run three seeds. Heads 1.67e-6, trunk 1.43e-6 against 1e-5 and 3e-5.
+  - **Row 1:** `test_cache._close` and `test_cached_variants._evals_close` assert the largest absolute
+    difference at 2e-5 - the heads were at 1e-4, and `torch.allclose`'s relative term loosened every
+    bound (issue 279, new; fixed). The largest gaps over every caller: trunk 3.34e-6, heads 2.38e-6
+    (`test_turn_refresh.py`), the step API 1.61e-6 and 1.35e-6. Row 1 at 16 layers on every geometry
+    is a slow test.
+  - **Row 21:** FP32 and BF16 padded batches on the adversarial geometries, seeds 0-2, 16-layer twins;
+    BF16 bounds new, 5.5x-6.1x above the largest gap, the size of the BF16 cache's own distance from
+    the live pass; `test_network.py`'s batch at 1e-5, absolute; `test_pool.py` a third seed.
+  - **Row 11:** the FP8-projection cache tests on every geometry and seeds 0-2 (2.1x or more; 1.5x at
+    model seed 5, outside the tests' seeds - flagged in MEASUREMENTS); the exact 16-layer rounding test
+    on eleven cases; MEASUREMENTS' "grad mode" remark corrected (the test runs without autograd: 64,502
+    codes, not 43,693).
+  - **Row 5:** both parent epochs on every seed (60 forks). The engine half of the row stays open
+    (issue 271).
+  - **Row 15:** twelve games for the re-derivation row (was four) - second seeds, a 4x4 board, a
+    turn-zero board, fairy pieces, a seeded start with travel; the completed-Q arm on ten.
+  - **Row 16:** three constructed travel turns (J4's jump between present boards, a rewinding branch,
+    its J6 twin).
+  - **Checked in assembling:** the drafts' figures against the run outputs. Corrected: the largest
+    `_close` head gap is `test_turn_refresh.py`'s 2.38e-6 (8.4x), not `test_cache.py`'s - in the drafts
+    and in `test_cache.py`'s docstring; the row 20 engine leg had 21 positions before, not 18; the BF16
+    padded bounds' smallest margin is 5.5x (5.45), not 5.4x - in `test_invariance.py`'s comment too;
+    "the first flip at layer 1 at every node but one" is not what the recorder holds (layer 2 at some
+    nodes of one case) - in `test_cache.py`'s comment; `test_network.py`'s batch has 3x3, 4x4, 5x5 and
+    8x8 boards, not every size between. Row 15's games table had no recorded output and was re-made (a
+    probe through the tests' own `generate`, the default target configuration): every cell as drafted.
+    Five files had changed after their whole run and were run again whole on their final text: the
+    same figures to the last digit. The modules the probes imported were bytecode-identical to the
+    committed helpers but for the bounds (`test_invariance.py`'s BF16 bounds were set from its probe).
+  - **The cost:** over the eleven files with tests added, the non-slow subset went from 515 tests to 560,
+    about 21 s more of its 670 s here; the slow cases from 3 to 87, 455 s here. CI's network job runs
+    them all in six shards estimated at 31-32 minutes of their 90 (issue 605): about 5 to 14 minutes
+    more across them at a runner's 0.6x-1.9x. `tests/conftest.py`'s `_FILE_SECONDS` not re-read -
+    re-read it from the first CI run after the merge.
+  - **Checks:** ruff "All checks passed!", "151 files already formatted"; `verify` exit 0 (pins, corpus,
+    known divergences, rulebook, boundary, provenance, engine baseline, golden observations: ok; its 17
+    `proof-channel-vacuous` notes of issue 576, as before). The whole-file runs: `test_cache.py` "124
+    passed", `test_invariance.py` "25 passed", `test_quant.py` "89 passed", `test_piece_centric.py` "222
+    passed", `tests/engine/test_network.py` "14 passed" (the re-runs of 2026-11-29); before them the
+    callers of the two helpers "294 passed" (five `tests/net` files), "96 passed" (the three
+    turn-refresh files), "173 passed" (`test_cached_variants.py`, `test_cached_tree_form.py`,
+    `test_piece_centric_engine.py`), "67 passed" (`tests/engine/test_phase_form.py`), and
+    `test_fork_protocol.py`, `test_targets.py`, `test_completed_q_arm.py`, `test_reply_map.py` and
+    `test_pool.py` whole; the non-slow session over the eleven files "560 passed, 87 deselected". No
+    engine source changed, so no engine build or gate run is owed.
+  - **For the main loop:** the review and the merge; CI's first run on the merged tree is the check of
+    the new bounds on Linux (issue 279's last point) and of the shard weights. **Seen, not acted on:**
+    row 21's BF16 bounds sit 5.5x-6.1x above the largest gap; the BF16 cache test's bounds, against gaps
+    of the same size, sit 2.6x-7.2x above, most of them under 4x (the entry "Section 15.2's network rows
+    on the finished v1"). No bound was loosened (the comparison had none), but the two rows' margins
+    differ by policy, not by arithmetic.
+- **2026-11-29 - The review's fix round** (`lane/net`, from 7ebe09e; the main loop's review of the
+  seven-row extension, `build/mainloop-scratch/rv-net-gaps/review.md`: no HIGH, 3 MEDIUM, 6 LOW - each
+  fixed as the main loop decided). Test code and records only: no bound loosened, no code under test
+  changed, no test shown a defect in it. The stop rule - a gap within 10% of its bound, or over it -
+  applied to every new comparison before it was asserted, and met by none. One commit per point or
+  group, each with its CHANGELOG entry, each pushed: c196dda (M-1), 20cad83 (M-2, L-4), 7dce5ab (M-3),
+  156ff49 (L-1, L-6), 743c862 (L-2), 44b2968 (L-3), and L-5's with this entry.
+  - **M-1, row 1 at 2e-5 everywhere:** `test_d8.py`'s and `test_perspective.py`'s copies of the old
+    helper now go through `test_cache._close` (`test_d8.py`'s keeping D8's action log-probabilities at
+    2e-5), with their callers in `test_turn_state.py`, `tests/engine/test_perspective_engine.py` and
+    `test_leave.py`; `test_leave.py`'s step-API leave logits at 2e-5 too. Measured first under the old
+    helpers (every output recorded, nothing asserted), then on the final code, the same figures: trunk
+    1.91e-6, heads 1.43e-6 at most (10x, 14x); the leave logits 3.6e-7 (56x). Issue 279 lists every
+    caller with its gap and margin; none of row 1's comparisons the review named is left at 1e-4.
+  - **M-2 and L-4, row 21's BF16 arm:** each member's trunk output against the FP32 network of the same
+    seed (same weights) evaluating the position alone, in the batch and alone - the batch's distance
+    above 5e-4, the two within a factor of 1.25 (measured over seeds 0-9 at 2 layers and 0-2 at 16:
+    1.92e-3 at the least, the ratio 1.017 at most; the FP32 batch 2.7e-7). Re-made and reverted: M4b
+    fails all four BF16 cases, M4c and the reverse M4d fail. This answers the previous entry's "seen, not
+    acted on": the margin policy was not the main issue, an absolute bound cannot see the precision. The
+    built-in padding-as-keys check matches `"outside PADDED_BOUNDS"`.
+  - **M-3, row 5's board sizes:** roots on 3x3, 4x4, 6x6 and 7x7 boards in `test_fork_protocol.py` (108
+    forks, was 60; per commit the four sizes under the default reading, 16 s - the whole added set, 69 s,
+    would have been over the 20 s asked; the rest `slow`); trunk 1.47e-6, heads 1.43e-6. The docstring
+    now says only the engine-variant part waits on issue 271.
+  - **L-1 and L-6:** both shared helpers pinned (a value 5e-5 off fails, 1e-6 off passes - each of
+    `_close`'s 18 outputs, each of `_evals_close`'s seven arrays and scalars); `_evals_close` compares
+    the per-board logits (5.96e-7 at most, 34x) and fails a NaN in any array. Loosened copies (the
+    relative term back, the old 1e-4, the NaN check removed) fail the new tests.
+  - **L-2:** a constructed turn on a custom 5x5 position whose ambiguity only moves' destinations reach
+    (two new boards from one, neither holding a piece of Black's); M8c fails it.
+  - **L-3:** the completed-Q arm checks each game's kind; `_is_the_kind` asserts Strategos' two timelines
+    and that each second seed's record differs from its first seed's. The review's M7 and a second seed
+    made equal to its first both fail.
+  - **L-5:** `tests/engine/test_network.py`'s padded batch compares every head and the trunk through
+    `test_invariance._alone_gaps`, which now takes every head (the submit logits masked alike and
+    compared where finite, the optional heads where built): 1.91e-6 at most over seeds 0-7 (5.2x under
+    1e-5); a mutant moving the WDL logits by 5e-5 in a batch fails it.
+  - **Mutants, each re-made on the worktree and reverted (files restored byte for byte):** M4b, M4c,
+    M4d, M8c, M7, a second seed equal to its first, `_close` with a relative term, `_close`'s heads at
+    1e-4, `_evals_close` at its old bounds, its NaN check removed, the WDL logits moved in a batch -
+    all eleven killed.
+  - **Checks:** every touched test file run whole on its final text (`T5D_REQUIRE_ENGINE=1`, 12 threads,
+    slow tests included; MEASUREMENTS has each file's seconds): `test_d8.py`, `test_turn_state.py`,
+    `test_perspective.py`, `test_leave.py`, `tests/engine/test_perspective_engine.py` "269 passed";
+    `test_invariance.py` "25 passed"; `test_fork_protocol.py` "36 passed"; `test_cache.py`,
+    `test_cached_variants.py`, `test_cached_tree_form.py`, `tests/engine/test_phase_form.py`,
+    `test_piece_centric_engine.py` "390 passed"; `test_reply_map.py`, `test_targets.py`,
+    `test_completed_q_arm.py`, `tests/engine/test_network.py`, `test_invariance.py` "149 passed". Two
+    edits after a whole run, re-run or docstring-only: `test_leave.py` (a shape assertion; re-run whole,
+    18 passed) and `test_cached_variants.py`'s module docstring rewrapped. ruff "All checks passed!",
+    "151 files already formatted"; `verify` exit 0 (pins, corpus, known divergences, rulebook,
+    boundary, provenance, engine baseline, golden observations: ok; the 17 `proof-channel-vacuous`
+    notes of issue 576, as before). No engine source changed, so no engine build or gate run is owed.
+  - **The cost:** per commit, 4 fork cases (16 s), 26 helper-pinning cases (under 2 s), the reply-map
+    turn (under 0.1 s), and the first-seed twins regenerated for 4 cases of `test_targets.py` and 3 of the
+    arm; slow, 12 more fork cases and 8 more twins. Whole files here: `test_targets.py` 46 s (34 s
+    before), `test_completed_q_arm.py` 17 s (15 s), `test_fork_protocol.py` 229 s (220 s, on a busier
+    machine). `tests/conftest.py`'s `_FILE_SECONDS` not re-read, as before.
+  - **For the main loop:** the review of this round and the merge.

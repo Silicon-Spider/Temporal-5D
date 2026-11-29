@@ -202,13 +202,14 @@ def test_pool_stats_count_tokens_padding_and_ranges():
 # --- one caller ---------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("seed", [0, 1])
+@pytest.mark.parametrize("seed", [0, 1, 2])
 def test_a_token_budget_batch_evaluates_each_position_as_alone(seed):
     """Spec section 15.2's row "a position evaluated in a padded batch = the same position evaluated
     alone", at the evaluator's level and with the planner's buckets: every head of every evaluation
     equals the position's alone to the FP32 tolerance - not bit for bit (module docstring) - in the
     caller's order, though the planner reorders; with merging off the evaluations are the inner
-    evaluator's own, bit for bit."""
+    evaluator's own, bit for bit. Three model seeds (two until 2026-11-28); the row at the network's
+    level, on the adversarial constructions and in BF16: ``tests/net/test_invariance.py``."""
     model = build_model(NET, seed=seed).eval()
     states = _states((12, 2, 3, 7, 3), seed=40)
     states[2] = _offering_submit(states[2])

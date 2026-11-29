@@ -2471,9 +2471,17 @@ test's two and many timelines, 12 threads), the bounded figures and their margin
 
 The control's inputs measured in part 1: at most 7.8e-7 at any layer (5.1x). The flip count follows
 the FP32 summation order, which PyTorch's grad mode changes: the same case gives 64,502 differing codes
-under `torch.no_grad()` (part 1's probes, layer by layer the same) and 43,693 in grad mode (the test),
-each reproducible; the test asserts no count, only that some code differs. Run time at 12 threads: 7.4 s
-(small_board) and 17.3 s (deep travel), the control included. Two mutants re-made and reverted:
+under `torch.no_grad()` (part 1's probes, layer by layer the same) and 43,693 with autograd on, each
+reproducible; the test asserts no count, only that some code differs. *Corrected 2026-11-29: this
+sentence said the test ran in grad mode. It does not. `python/tests/conftest.py` runs every test not
+marked `grad` under `torch.no_grad()`, and under pytest this case gives 64,502 (the test now records
+its mode and its count, `test_cache.MET`). The table above holds the figures with autograd on (the test's
+body run outside pytest's default): its 43,693, 134,156 and 92,846 and its noise figures are that mode's -
+re-run 2026-11-29, small_board gives 43,693 codes with autograd on (scales 5.1e-7, inputs 4.8e-7,
+first flips 6.8e-8, the control 6.8e-7) and 64,502 without (5.4e-7, 5.1e-7, 6.3e-8, 7.8e-7), 12 threads.
+What the test meets under pytest, on every geometry, is in "Section 15.2's rows 1, 5, 11, 15, 16, 20
+and 21 under the protocol" below; no bound and no assertion turned on the mode.* Run time at 12
+threads: 7.4 s (small_board) and 17.3 s (deep travel), the control included. Two mutants re-made and reverted:
 M14 (`compute_board`'s self-read unquantised) fails assertion 3 at node 0, layer 0, K, board 1 ("the
 cache's self-read is not its stored codes"); the cache's stored scale taken over every head
 (`kvformat.quantise_fp8`) fails assertion 1 at the same place ("the cache's scale is not its own
@@ -2574,3 +2582,345 @@ live, RMS 2.0e-3): the F1 tests' bounds hold by 3.1x or more. Against MT-04's fi
 over three seeds. With FP8 frozen K/V the engine positions' trunk RMS (4.47e-3) is above the synthetic
 trees' at 16 layers (3.94e-3) and 1.8x inside `test_cache.py`'s FP8 bound; no test asserts FP8 on
 engine positions.
+
+### Section 15.2's rows 1, 5, 11, 15, 16, 20 and 21 under the protocol - the gaps the extended tests met (numerics; no threshold, no verdict)
+
+**What it is.** The re-audit of section 15.2 (2026-11-28, at main 25a6949) found seven rows green but
+short of the row's protocol - on seeds, on geometries, on variants, or holding a tolerance far above
+what was measured. Their tests were extended (CHANGELOG, the entries of 2026-11-29). This entry holds
+every figure those tests, and the probes beside them, measured, with the bound each sits under. No
+threshold applies. The lane's stop rule - a gap within 10% of its bound, or over it - was applied to
+every figure here, and none met it: the narrowest margin is 1.5x, outside the tests' seeds (row 11,
+below); over the tests' own cases it is 2.1x.
+
+**Conditions.** 2026-11-28 and 2026-11-29, machine `dev-r`, shared with other lanes' jobs (the
+numerics do not depend on the load; the run times at the end do, and are a guide only); PyTorch
+2.13.0+cpu, Python 3.14.7, NumPy 2.5.2, 12 torch threads; the engine library built Release at main
+25a6949 (`ninja`: no work to do). The tree: main 25a6949 with these changes uncommitted in the
+working tree - the test files as committed with this entry. Each file's figures come from a run of
+the whole file on its final text (slow tests included, `T5D_REQUIRE_ENGINE=1`): the five files that
+changed after their first whole run (`test_cache.py`, `test_invariance.py`, `test_quant.py`,
+`test_piece_centric.py`, `tests/engine/test_network.py`) were run again whole on 2026-11-29 and met
+the same figures to the last digit. Random weights at initialisation scale; no autograd
+(`python/tests/conftest.py`'s default for every test not marked `grad`). The v1's configuration at the
+v1's width, 2 layers or its 16 as each part says. "The tests' cases" are what the suite asserts; a
+probe ran the tests' own helpers - bytecode-identical to the committed ones, the bounds aside, which
+the probe set to infinity - over those cases and further seeds, with nothing asserted. A gap is the
+largest absolute difference unless it says RMS.
+
+**Row 20 - the piece-centric forward against the masked square-centric reference** (A5; FP32, 2
+layers; `python/tests/net/test_piece_centric.py`, `python/tests/engine/test_piece_centric_engine.py`).
+
+| Leg | Cases | Heads | Trunk | Bounds | Margins |
+|---|---|---|---|---|---|
+| Engine positions, typed relations on: 29 - the start of each of the 16 variants the engine sets up, 3 records, 3 special-move positions, 2 custom boards (below), random play on three variants (13, 16 and 20 boards; the last two also with a search leaf's legal moves) - in batches of six | model seeds 2, 3 (the test's) and 0, 1, 4, 5 | 1.67e-6 | 1.43e-6 | 1e-5 / 3e-5 | 6.0x / 21x |
+| The 18 constructions, one position each, boards 3x3 to 8x8 | model and position seeds (6, 41), (7, 42), (8, 43) (the test's) and (9, 44), (10, 45) | 1.55e-6 | 1.43e-6 | 1e-5 / 3e-5 | 6.5x / 21x |
+
+The largest of each leg falls inside the test's own seeds (engine positions: seed 3; constructions:
+seed 6, on `registers_0_16`). No variant the engine sets up by name has a 6x6 or a 7x7 board: its
+sixteen are 3x3, 4x4, 5x5 and 8x8 (`engine/src/variants.cpp`). The engine leg meets those two sizes on
+custom positions - the rulebook's V3 rows "Simple - No Bishops" (6x6) and "Simple - No Queens" (7x7),
+each two turns in - and the synthetic leg on constructions of its own (4x4, 6x6 and 7x7 added). Before,
+the engine leg ran ten of the sixteen variants (21 positions) under one model seed, and the
+constructions one seed.
+
+**Row 21 - a position in a padded batch against the same position alone** (G9;
+`python/tests/net/test_invariance.py`). Two batches a seed: many timelines (18 boards), 3 boards,
+duplicated boards (14) and a 5x5 board (14); deep travel (16), 1 board, standard (14), an even start
+(14) and 2 boards - `test_cache.py`'s geometries, every member compared on its trunk output over its own
+tokens and on every head. The dense scope, the v1 as shipped but for the depth. Model seeds 0-9 at 2
+layers (the test's: 0-2) and 0-2 at 16 (the test's: 0), each on batches of its own.
+
+| Quantity | 2 layers | 16 layers | Bound | Margin over both depths |
+|---|---|---|---|---|
+| FP32: any head | 1.91e-6 | 2.15e-6 | 1e-5 (the row's, unchanged) | 4.7x |
+| FP32: trunk | 2.26e-6 | 2.38e-6 | 2e-5 (new) | 8.4x |
+| BF16: trunk RMS | 1.66e-3 | 2.09e-3 | 1.2e-2 (new) | 5.7x |
+| BF16: trunk | 1.32e-2 | 1.12e-2 | 8e-2 (new) | 6.1x |
+| BF16: value logits | 9.08e-4 | 1.41e-3 | 8e-3 (new) | 5.7x |
+| BF16: policy logits | 7.26e-3 | 8.69e-3 | 5e-2 (new) | 5.8x |
+| BF16: any head | 9.64e-3 | 1.10e-2 | 6e-2 (new) | 5.5x |
+| The mutant, either precision: padding tokens as keys - the smallest over the seeds of its largest gap: trunk RMS / trunk / value / policy / any head | 0.29 / 1.31 / 0.69 / 0.40 / 0.72 | 0.40 / 1.79 / 0.74 / 0.46 / 0.93 | - | 7.9x to 86x the BF16 bounds |
+
+The tests' own cases (seeds 0-2 at 2 layers, seed 0 at 16), as their run recorded them
+(`PADDED_MET`): FP32 any head 1.43e-6 / 1.55e-6, trunk 2.26e-6 / 2.38e-6; BF16 trunk RMS 1.66e-3 /
+2.09e-3, trunk 1.32e-2 / 1.12e-2, value 7.69e-4 / 1.17e-3, policy 6.90e-3 / 7.93e-3, any head 9.64e-3 /
+8.55e-3. The comparison had no
+BF16 bound before: the five were set by the protocol, 5.5x to 6.1x above the largest gap over these
+seeds, batches and depths. Beside them, the BF16 cache against the live BF16 pass (the entry "Section
+15.2's network rows on the finished v1"): trunk RMS 1.64e-3 / 1.96e-3, trunk 1.42e-2 / 1.20e-2, value
+6.95e-4 / 1.44e-3, policy 7.85e-3 / 9.73e-3 at 2 / 16 layers. A padded batch moves a BF16 evaluation
+as far as the cache does, and no further: both are two summation orders of one function, each matmul's
+result then rounded to BF16. The FP32 row holds to tolerance, not bit for bit (issues 262, 277, 723:
+unchanged).
+
+**Row 21's BF16 arm, the precision it ran at** (the review's fix round, 2026-11-29, M-2;
+`test_invariance.py`'s `BF16_PRECISION`). The bounds above cannot tell a padded batch computed at
+another precision from the position alone: the review's mutant M4b - a BF16 network running a batch of
+more than one position in FP32 and a position alone in BF16 - stayed inside all five (its gaps at most
+2.5x the BF16 noise, on the value logits). So each member's trunk output is also measured against the
+FP32 network of the same seed (the same weights) evaluating the position alone: the RMS over the
+position's own tokens, for the member in the BF16 batch and for the position alone in BF16. A probe over
+the row's batches, the conditions above (model seeds 0-9 at 2 layers on `_padded_states(seed)`, and at
+16 layers model seed 0 on the test's `_padded_states(3)` and seeds 1 and 2 on `_padded_states(4)` and
+`(5)`; 117 members):
+
+| Quantity | 2 layers: tests' cases / all | 16 layers: tests' cases / all | Asserted |
+|---|---|---|---|
+| BF16's distance from FP32, the least (batch or alone) | 2.02e-3 / 1.92e-3 | 2.12e-3 / 2.04e-3 | the batch's above 5e-4 |
+| The two distances' ratio, the largest either way | 1.007 / 1.016 | 1.006 / 1.017 | under 1.25 |
+| The FP32 network's own padded batch from FP32 alone (what M4b's batch is) | 2.3e-7 | 2.7e-7 | - |
+
+The floor sits 3.8x under the least BF16 distance and 1,800x over the FP32 batch's; the factor allows
+15x the largest departure from 1. The test's run met the probe's figures for its cases (least 2.02e-3
+and 2.12e-3, ratio 1.007 and 1.006; `PADDED_MET`). Re-made on the final test and reverted: M4b fails all
+four BF16 cases (the batch 1.4e-7 from FP32, the position alone 2.2e-3: under the floor); every BF16
+forward in FP32 (M4c) fails (1.4e-7 and 0); the batch in BF16 and the position alone in FP32 (M4d, the
+reverse) fails on the ratio (2.1e-3 against 0). The five bounds and their figures are unchanged.
+
+On real positions (`python/tests/engine/test_network.py`: one batch of nine - 3x3, 4x4, 5x5 and 8x8
+boards, 1 to 20 boards a position; FP32, 2 layers): the policy and value logits within 1.13e-6 of the
+position alone under the test's model seed (5) and 1.91e-6 over model seeds 0-7 (no head further). The
+test's bound went from 1e-4 with `torch.allclose`'s relative term to 1e-5, absolute: 5.2x. Since the
+review's fix round (2026-11-29, L-5) the test compares every head the network returns and the trunk
+(`test_invariance._alone_gaps`, which now also takes the submit logits - masked alike on both sides,
+compared where finite - and the optional heads where built): every head within 1.43e-6 under the test's
+seed and 1.91e-6 over seeds 0-7 (a probe; 5.2x under 1e-5), the trunk 1.43e-6 and 1.91e-6 (10x under
+2e-5). The batch's positions are turn starts, so their submit logits are masked on both sides. A
+mutant moving the WDL logits by 5e-5 in any batch of more than one position fails it (the old
+policy-and-value comparison met 1.1e-6 there); re-made and reverted. `test_network.py` ran whole in
+6.7 s (14 tests), `test_invariance.py` in 118 s (25 tests), its figures unchanged by the wider
+`_alone_gaps`. At the
+evaluator's level (`python/tests/engine/test_pool.py`) the row's test runs a third model seed; its gaps
+over seeds 0-3 are in "G12's merged forwards against a position alone" (at most 1.0e-6 against 1e-5).
+
+**Row 11 - the cache with the projections in FP8** (G1, G2; `python/tests/net/test_quant.py`'s two
+cache tests; FP32 trunk, 2 layers, `trunk_quant="fp8_e4m3"` with the attention operands unquantised;
+every geometry of `test_cache.py`, model seed = tree seed, a random 4-move path, each node's cached
+evaluation against `reference_output`). The bounds are those of 2026-10-23, unchanged: trunk RMS
+6e-3, value 8e-3, policy 6e-2.
+
+| Network | Cases | Trunk RMS | Value | Policy | Margins |
+|---|---|---|---|---|---|
+| Projections in FP8, frozen K/V as computed | the tests': 7 geometries x model seeds 0-2 (and seed 0 on tree 1, standard) | 2.89e-3 (registers 4/0, seed 2) | 1.43e-3 (5x5, seed 0) | 1.70e-2 (5x5, seed 0) | 2.1x / 5.6x / 3.5x |
+| ... | model seeds 0-5 | 2.89e-3 | 1.66e-3 (standard, seed 3) | 1.79e-2 (standard, seed 3) | 2.1x / 4.8x / 3.3x |
+| Projections and frozen K/V in FP8 | the tests' | 2.82e-3 (standard, model 0 on tree 1) | 2.92e-3 (standard, seed 2) | 2.75e-2 (duplicated, seed 1) | 2.1x / 2.7x / 2.2x |
+| ... | model seeds 0-5 | 3.96e-3 (registers 4/0, seed 5) | 2.92e-3 | 2.75e-2 | **1.5x** / 2.7x / 2.2x |
+
+Largest trunk RMS by geometry, model seeds 0-5 (projections only / with FP8 K/V): standard 1.37e-3 /
+2.82e-3, duplicated 1.23e-3 / 2.16e-3, deep travel 1.38e-3 / 1.88e-3, many timelines 4.9e-4 / 1.29e-3,
+5x5 1.53e-3 / 2.27e-3, even start 1.43e-3 / 1.86e-3, registers 4/0 2.89e-3 / 3.96e-3. **The narrowest
+margin, 1.5x, is the register arm (4 per board, no global register) at model seed 5, with FP8 frozen
+K/V - outside the tests' seeds**; over the tests' cases every bound holds by 2.1x or more. These are
+FP8 rounding flips, and where they fall follows the summation order and so the thread count (the entry
+"Row 11's FP8 cache at FP32 resolution"): 12 threads here. The tests ran one model (seed 0) on the
+standard geometry before.
+
+**Row 11 - the exact rounding test on every geometry**
+(`test_fp8_cache_rounds_exactly_as_the_fp8_network_at_full_depth`: 16 layers, FP32 trunk, FP8 frozen
+K/V, 6 nodes a tree). It ran small_board and deep travel at seed 0; it runs every geometry at seed 0
+and those two at seeds 1 and 2. Its exact assertions hold in all eleven cases; what it bounds by FP32
+noise (4e-6, relative), as the test met it under pytest:
+
+| Case | Codes that differ | First layer with a flip | Scales before the first flip | Inputs before the first flip | Inputs behind a first flip | The control's inputs, any layer |
+|---|---|---|---|---|---|---|
+| standard, seed 0 | 176,170 | 1 | 3.2e-7 | 4.3e-7 | 9.5e-8 | 7.2e-7 |
+| duplicated, seed 0 | 119,465 | 1 | 3.8e-7 | 4.1e-7 | 1.5e-7 | 6.4e-7 |
+| deep travel, seed 0 | 106,701 | 1 | 4.0e-7 | 4.4e-7 | 1.0e-7 | 6.5e-7 |
+| many timelines, seed 0 | 56,433 | 1 | 4.3e-7 | 4.1e-7 | 5.7e-8 | 7.6e-7 |
+| small_board, seed 0 | 64,502 | 1, at some nodes 2 | 5.4e-7 | 5.1e-7 | 6.3e-8 | 7.8e-7 |
+| even start, seed 0 | 99,265 | 1 | 3.2e-7 | 5.0e-7 | 1.4e-7 | 6.2e-7 |
+| registers 4/0, seed 0 | 111,679 | 1 | 4.2e-7 | 4.1e-7 | 1.4e-7 | 7.8e-7 |
+| small_board, seed 1 | 32,418 | 1 | 4.5e-7 | 5.1e-7 | 1.3e-7 | 7.0e-7 |
+| small_board, seed 2 | 44,615 | 1 | 4.2e-7 | 5.2e-7 | 6.1e-8 | 8.8e-7 |
+| deep travel, seed 1 | 72,404 | 1 | 3.5e-7 | 4.5e-7 | 9.0e-8 | 7.0e-7 |
+| deep travel, seed 2 | 101,910 | 1 | 3.7e-7 | 4.2e-7 | 1.1e-7 | 6.1e-7 |
+| Largest, and 4e-6 over it | - | - | 5.4e-7, 7.4x | 5.2e-7, 7.7x | 1.5e-7, 27x | 8.8e-7, 4.5x |
+
+The counts are autograd-off counts: the entry "Row 11's FP8 cache at FP32 resolution" recorded
+small_board's as 43,693 "in grad mode (the test)", which is the count with autograd on; the test runs
+without it and gives 64,502 (corrected there, 2026-11-29). No count is asserted. The 2-layer flip-bound
+test (`test_fp8_cache_equals_the_fp8_network_at_fp32_resolution`) is as it was - standard geometry,
+seeds 0-2: its flips follow the thread count, so a bound measured on more cases at 12 threads would not
+carry to another machine, and at depth the exact test above is the check.
+
+**Row 1 (and rows 4 to 7 through the shared helper) - the cached path against its reference, FP32**
+(`python/tests/net/test_cache.py`'s `_close`: every output of two evaluations). The helper asserted
+more loosely than its numbers said - `torch.allclose`, whose default relative term adds 1e-5 of each
+reference value to the bound, and 1e-4 on the heads (BUILD_LOG issue 279). It now asserts the largest
+absolute difference: 2e-5 on the trunk and 2e-5 on every head. The largest gaps the helper compared, by
+the file that called it - each file's whole run, slow tests included, as the tests' own recorder kept
+them (`test_cache.MET`):
+
+| File (what calls `_close` there) | Trunk | Heads | Margins under 2e-5 |
+|---|---|---|---|
+| `tests/net/test_cache.py` (rows 1, 4, 5 on the fixture; 16 layers among them) | 3.34e-6 | 2.03e-6 | 6.0x / 9.9x |
+| `tests/net/test_cache_a5.py` (the same rows under A5) | 1.91e-6 | 1.67e-6 | 10x / 12x |
+| `tests/net/test_fork_protocol.py` (row 5 under the protocol; heads 1.31e-6 before its board sizes, below) | 1.47e-6 | 1.43e-6 | 14x / 14x |
+| `tests/net/test_layout.py` (A8 through the cache) | 1.43e-6 | 1.58e-6 | 14x / 13x |
+| `tests/net/test_phase_form.py` (row 6 on the fixture) | 1.43e-6 | 1.43e-6 | 14x / 14x |
+| `tests/net/test_turn_refresh.py` (row 7 on the fixture) | 1.91e-6 | **2.38e-6** | 10x / **8.4x** |
+| `tests/net/test_turn_refresh_matrix.py` (row 7's matrix, through `test_turn_refresh.py`) | 1.91e-6 | 1.67e-6 | 10x / 12x |
+| `tests/net/test_turn_refresh_matrix_a5.py` (the same under A5) | 1.91e-6 | 1.67e-6 | 10x / 12x |
+| `tests/engine/test_cached_variants.py` (row 1 on every engine variant) | 1.91e-6 | 1.91e-6 | 10x / 10x |
+| `tests/engine/test_cached_tree_form.py` (row 7 on real actions) | 1.91e-6 | 1.91e-6 | 10x / 10x |
+| `tests/engine/test_network.py` (row 1 on a real game) | 1.46e-6 | 1.19e-6 | 14x / 17x |
+| `tests/net/test_d8.py` (row 1 with D8's action; heads with the action log-probabilities) | 1.91e-6 | 1.43e-6 | 10x / 14x |
+| `tests/net/test_turn_state.py` (row 1 with A6's counts, through `test_d8.py`'s helper) | 1.61e-6 | 1.43e-6 | 12x / 14x |
+| `tests/net/test_perspective.py` (row 1 under A7) | 1.67e-6 | 1.19e-6 | 12x / 17x |
+| `tests/engine/test_perspective_engine.py` (row 1 under A7, engine positions) | 1.19e-6 | 1.07e-6 | 17x / 19x |
+| `tests/net/test_leave.py` (row 1 with D2's flat head) | 1.31e-6 | 9.5e-7 | 15x / 21x |
+
+The last five rows came with the review's fix round (2026-11-29, M-1; BUILD_LOG issue 279): those files
+compared through two copies of the old helper (`test_d8.py`'s and `test_perspective.py`'s: 1e-4 on the
+heads with the relative term, a subset of the heads) and now through the shared one, `test_d8.py`'s
+adding D8's action log-probabilities at the same 2e-5. Measured first under the old helpers by a
+recorder of every output, nothing asserted, and again on the final code, each file whole: the same
+figures (12 threads; the five files in one session, 269 tests, 181 s). `test_leave.py`'s step-API leave
+logits, now 2e-5 absolute (were `np.allclose` at 1e-4): 2.1e-7 under the test's model seed, 3.6e-7 over
+model seeds 0-7 (a probe), 56x.
+
+The largest trunk gap is `test_cache.py`'s own, at 16 layers - the figure of the entry "Section 15.2's
+network rows on the finished v1" (3.34e-6), now met by a test; the largest head gap is
+`test_turn_refresh.py`'s, 2.38e-6, above that entry's 2.03e-6 (which `test_cache.py` meets too).
+"Heads" here is every head output the helper compares - the value, WDL, moves-left, short-term, error,
+effort and per-board outputs, the submit readouts, the policies (main, soft, optimistic, the reply
+prototype's), the per-square and the leave logits - where that entry's was five of them.
+
+Row 1 at the v1's 16 layers on every geometry is a test since 2026-11-29
+(`test_cached_equals_one_full_pass_at_full_depth_on_every_geometry`, slow): each geometry's first seed
+under the default readings, a 6-move path, and the refreshed root against the dense pass - inside
+`test_cache.py`'s line above. The other three combinations of readings stay probed at 16 layers (that
+entry) and asserted at 2.
+
+**Row 5 - a refresh fork leaves sibling subtrees unchanged, under the protocol** (C3a;
+`python/tests/net/test_fork_protocol.py`: the five adversarial geometries, both C20 readings, seeds
+0-2). Each seed now runs both parent epochs, the causal and the root-refreshed: 60 forks, where 30
+ran before and the root-refreshed parent on seed 1 alone. Siblings and the parent epoch's entries are
+compared bit for bit; the forked subtree against its two-level reference through `_close` - the
+file's line in row 1's table above (trunk 1.47e-6, heads 1.31e-6, under 2e-5). No refresh fork exists
+on an engine variant: the engine path refuses node refreshes (issue 271), so that part of the row's
+protocol stays open - that part alone. **Board sizes (the review's fix round, 2026-11-29, M-3):** the
+fixture's synthetic positions take any size, and the row's five geometries had 8x8 and 5x5 boards only;
+it now also runs roots on 3x3 (10 boards, 3 timelines), 4x4 (12, 4), 6x6 (12, 4) and 7x7 (14, 4)
+boards (`BOARD_SIZES`), the same assertions, three seeds, both readings, both parents - 108 forks, where
+60 ran. The file run whole (36 tests, 229 s here, the new 16 cases 69 s; per commit the four sizes under
+the default reading, 16 s, the rest `slow`): every fork's siblings bitwise unchanged and every forked
+node within `_close` - trunk 1.47e-6, heads 1.43e-6 over the file (14x and 14x under 2e-5; the heads'
+largest was 1.31e-6 on the five geometries).
+
+**The step API's helper** (`python/tests/engine/test_cached_variants.py`'s `_evals_close`: an
+evaluation's move, WDL and categorical logits and its submit logit, error and moves-left against a
+reference's). It held 1e-4 on the logits and `1e-4 + 1e-5 |reference|` on the scalars; it now holds
+2e-5, absolute, on all of them (`test_cache.py`'s head bound), with no relative term. The largest it
+compared, by calling file (each file's whole run, slow tests included; `EVALS_MET`):
+
+| File | Logits | Scalars | Margins under 2e-5 |
+|---|---|---|---|
+| `tests/engine/test_cached_tree_form.py` | 1.61e-6 | 5.4e-7 | 12x / 37x |
+| `tests/engine/test_cached_variants.py` | 1.49e-6 | 1.35e-6 | 13x / 15x |
+| `tests/engine/test_phase_form.py` | 1.43e-6 | 9.7e-7 | 14x / 21x |
+| `tests/engine/test_piece_centric_engine.py` | 9.5e-7 | 3.6e-7 | 21x / 56x |
+
+Since the review's fix round (2026-11-29, L-6) the helper also compares the flat form's per-board
+logits (`board_logits`, given on both sides or neither) at the same 2e-5, and every array it compares
+must be finite on both sides (numpy's `assert_allclose` passed two NaNs in one place); and both shared
+helpers are pinned by tests of their own (L-1: a value of the trunk or of any head, or of any array or
+scalar `_evals_close` compares, moved by 5e-5 fails and by 1e-6 passes). The four files run whole again
+on the final helper (one session, 2026-11-29, 12 threads; slow tests included), with `test_cache.py`:
+the logits and scalars above to the digit, and the per-board logits - every network evaluation gives
+them -
+
+| File | Per-board logits | Margin under 2e-5 |
+|---|---|---|
+| `tests/engine/test_cached_tree_form.py` | 5.96e-7 | 34x |
+| `tests/engine/test_cached_variants.py` | 5.96e-7 | 34x |
+| `tests/engine/test_phase_form.py` | 4.77e-7 | 42x |
+| `tests/engine/test_piece_centric_engine.py` | 4.17e-7 | 48x |
+
+No NaN met. `test_cache.py`'s own figures unchanged (3.34e-6 / 2.03e-6; the pinning tests restore its
+recorder). Whole-file times in that session: `test_cache.py` 793 s (142 tests), `test_cached_variants.py`
+513 s (113), `test_cached_tree_form.py` 331 s (43), `test_phase_form.py` 559 s (67),
+`test_piece_centric_engine.py` 8.9 s (25). Re-made and reverted against the pinning tests: `_close` with
+a relative term back (`1e-3 |y|`) fails all 18 of its cases; its heads at 1e-4 fail the 17 head cases;
+`_evals_close` at its old bounds fails its seven; its NaN check replaced by `assert_allclose` fails the
+NaN test.
+
+**Row 15 - targets re-derived from stored records** (I15; `python/tests/train/test_targets.py`, 36
+cases: 12 games x 3 target configurations; `test_completed_q_arm.py`, 10 games). Every target array
+is compared bit for bit, so there is no gap to record; what the games held on this machine, under the
+default target configuration (an observation - a game follows its seed and the network's last bits,
+and none of this is asserted but each added game's kind; a probe through the tests' own `generate`
+and evaluator, 2026-11-29):
+
+| Game | Form, start | Decisions (full searches) | Moves (travel / branching) | Boards | Timelines | Reply maps (moves masked) |
+|---|---|---|---|---|---|---|
+| ply, and its second seed | ply, Standard | 12 (2), 12 (3) | 6 (0 / 0) each | 1-7 | 1 | 10 (0) each |
+| tree, and its second seed | tree, Standard | 19 (7), 12 (0) | 11 (2 / 2), 6 (0 / 0) | 1-14, 1-7 | 1-3, 1 | 15 (63), 10 (0) |
+| two_timelines, and its second seed | ply, Two Timelines | 19 (7), 23 (3) | 15 (7 / 6), 19 (14 / 14) | 2-24, 2-35 | 2-8, 2-16 | 12 (417), 13 (750) |
+| flat, and its second seed | flat, Two Timelines | 8 (3), 8 (1) | 20 (7 / 7), 20 (5 / 5) | 2-20, 2-21 | 2-5 | none (the flat form) |
+| very_small_open | ply, Very Small - Open (4x4) | 23 (3) | 15 (5 / 5) | 1-21 | 1-6 | 17 (159) |
+| turn_zero_tree | tree, Standard - Turn Zero | 12 (4) | 6 (0 / 0) | 2-8 | 1 | 10 (0) |
+| strategos_flat | flat, Misc - Timeline Strategos (5x5, unicorns) | 6 (1) | 13 (9 / 4) | 2-18 | 2-5 | none |
+| branched_start | ply, seeded from the branching record after 4 actions | 15 (1) | 11 (6 / 5) | 6-23 | 2-7 | 10 (188) |
+
+Every game ended at its turn cap. The row ran the first of each of the first four pairs before
+(Standard and Two Timelines, one seed an arm); those games already held travel and up to 8 timelines.
+Since the review's fix round (2026-11-29, L-3) two of the table's observations are asserted, in both
+files' game tests: Strategos' first position has two timelines, and each second seed's record differs
+from its first seed's (the decisions' boards, candidates, search kind and choice; the first seed's game
+generated again beside it); and the completed-Q arm checks each game's kind as the row's own test does.
+Re-made and reverted: the review's M7 (three variants changed, the seeded start off) now fails the arm's
+four added-kind cases too, and a second seed made equal to its first fails all seven second-seed cases.
+The two files ran whole in 46 s (68 tests) and 17 s (33 tests) here.
+
+**Row 16 - the reply map on constructed turns** (D4; `python/tests/train/test_reply_map.py`). Exact:
+the moves are compared exactly and the target to `assert_allclose`. Three constructed turns were
+added on the Two Timelines record, each checked by the file's independent `_check`: a jump between
+two present boards (no branch, both boards played; the two new boards map each to its own); a
+rewinding branch (the present moves back from T3 to T1 and the other present board is left unplayed);
+and that jump's J6 twin (made after its target board was played it branches: ambiguous at the turn's
+start, where one played reply of three survives, and clean at the decision point between the two
+moves). No figure. **A fourth (the review's fix round, 2026-11-29, L-2):** an ambiguity that only
+moves' destinations reach - on a custom 5x5 position (two timelines; -0's board holds a king and a
+knight of each colour, +0's White's king alone), White plays +0's board and then jumps the knight onto
+it, branching (J6); the two new boards from +0's hold no piece of Black's, so Black's 13 candidate
+moves all start on -0 and 8 of them end on one of the two. At the turn's start the map is ambiguous at
++0's board and those 8 are masked; at the decision point between White's moves nothing is. The review's
+mutant M8c (ambiguity read from the moves' sources alone), which passed the file's other tests, fails
+this one; re-made and reverted. The file, 9 tests, ran whole in 1.0 s here.
+
+**Run times, and what the suite gained** (this machine, shared, 12 threads: a guide to what each file
+costs, not a measurement - the same files on a CI runner took 0.6x to 1.9x the development machine's
+on 2026-11-28). Each touched file run whole on its final text, slow tests included (junit's times), and
+the eleven files with tests added in one non-slow session (`-m "not slow"`):
+
+| File | Tests | Whole, s | Non-slow, s |
+|---|---|---|---|
+| `tests/net/test_cache.py` | 124 | 702 | 338 |
+| `tests/net/test_fork_protocol.py` | 20 | 220 | 88 |
+| `tests/net/test_quant.py` | 89 | 106 | 43 |
+| `tests/net/test_invariance.py` | 25 | 123 | 85 |
+| `tests/net/test_piece_centric.py` | 222 | 80 | 65 |
+| `tests/engine/test_piece_centric_engine.py` | 25 | 9.5 | 7.3 |
+| `tests/engine/test_network.py` | 14 | 8.6 | 5.6 |
+| `tests/engine/test_pool.py` | 19 | 3.8 | 2.8 |
+| `tests/engine/test_cached_variants.py` (no test added) | 105 | 488 | - |
+| `tests/engine/test_phase_form.py` (no test added) | 67 | 538 | - |
+| `tests/train/test_targets.py` | 68 | 34 | 24 |
+| `tests/train/test_completed_q_arm.py` | 33 | 15 | 13 |
+| `tests/train/test_reply_map.py` | 8 | 1.6 | 0.1 |
+
+Over the eleven files with tests added, the non-slow subset went from 515 tests at 25a6949 to 560 (+45:
+18 construction cases in `test_piece_centric.py`, 8 games in `test_targets.py`, 7 in
+`test_completed_q_arm.py`, 6 padded-batch cases in `test_invariance.py`, 3 constructed turns, 2 in
+`test_piece_centric_engine.py`, 1 in `test_pool.py`); the 560 ran in 670 s, of which the 45 took 21 s.
+Ten fork-protocol cases and two `test_quant.py` cases carry new names but do the work they did before,
+and the A5 engine test's first seed is the old test; the bodies that grew under their names - the
+constructions' three seeds, the A5 engine positions' 29 - are inside the 670 s and not measured apart.
+The slow cases went from 3 to 87 (+84: 40 in `test_quant.py`, 16 in `test_cache.py`, 16 in
+`test_targets.py`, 10 in `test_fork_protocol.py`, 2 in `test_invariance.py`), 455 s here. CI's network
+job runs every test, slow ones included, in six shards estimated at 31-32 minutes each against their 90
+(issue 605): at a runner's 0.6x to 1.9x the added slow cases come to about 5 to 14 minutes across the
+shards. `tests/conftest.py`'s `_FILE_SECONDS` was not re-read - it is now a lower bound for the files
+that grew - and is to be re-read from the first CI run after the merge.

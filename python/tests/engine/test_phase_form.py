@@ -34,7 +34,8 @@ refresh (C3). "The dense search" is read as the same network's dense pass, batch
 FP32, 2 layers, random weights at initialisation scale, the v1 defaults (B15, B16, A6, A7); the
 verification ladder off in every search (from Python it never changes the tree, H41, and it costs
 threads). Tolerances: bitwise where both sides run the same code on the same batches; against a
-reference ``test_cached_variants``'s ``_evals_close`` (1e-4); "the modes differ": above 1e-3.
+reference ``test_cached_variants``'s ``_evals_close`` (2e-5, absolute; 1e-4 until 2026-11-29); "the modes
+differ": above 1e-3.
 """
 
 from __future__ import annotations

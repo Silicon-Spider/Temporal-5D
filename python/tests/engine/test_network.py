@@ -21,6 +21,8 @@ from t5d.engine.play import random_position_game
 from t5d.net import NetConfig, build_model, collate, relayout
 from t5d.net.cache import CachedEvaluator, reference_output
 from tests.engine.helpers import RECORDS, requires_engine
+from tests.net.test_cache import TRUNK_ATOL, _close
+from tests.net.test_invariance import _alone_gaps
 
 pytestmark = requires_engine
 
@@ -66,16 +68,30 @@ def test_f1_runs_on_real_positions(model_default, mixed_positions):
         assert torch.allclose(probs.sum(), torch.tensor(1.0), atol=1e-5)
 
 
+#: Section 15.2's padded-batch row on real positions, FP32: the row's tolerance everywhere
+#: (``tests/net/test_invariance.py``'s ``ATOL``, ``tests/engine/test_pool.py``'s), an absolute
+#: bound on the largest difference of any head - 1e-4 until 2026-11-28, and the policy and value
+#: logits alone until 2026-11-29. Measured on the test's batch (2026-11-29; CPU, torch 2.13.0, 12
+#: threads), every head the network returns (``test_invariance._alone_gaps``): at most 1.4e-6 under
+#: the test's model seed (the policy and value logits 1.1e-6, as measured on 2026-11-28) and 1.9e-6
+#: over model seeds 0-7, so the bound sits 5.2x above the largest; the trunk output over the
+#: position's own tokens at ``test_cache.py``'s FP32 bound, ``TRUNK_ATOL`` - 1.4e-6 and 1.9e-6, 10x.
+BATCH_ATOL = 1e-5
+
+
 def test_a_small_network_batches_mixed_real_positions(mixed_positions):
+    """One padded batch of nine real positions - 3x3, 4x4, 5x5 and 8x8 boards, from one board to twenty -
+    covers each position's moves exactly, and each position's evaluation in it is its evaluation
+    alone (section 15.2's padded-batch row): every head the network returns within ``BATCH_ATOL``,
+    the trunk output over the position's own tokens within ``TRUNK_ATOL`` (``test_invariance``'s
+    ``_alone_gaps``)."""
     model = build_model(NetConfig(trunk_dtype="fp32", n_layers=2), seed=5).eval()
     batch = collate([p.state for p in mixed_positions])
-    out = model(batch)
+    out = model(batch, return_trunk=True)
     _covers_exactly_the_moves(out, mixed_positions)
     for i, pos in enumerate(mixed_positions):  # a position's evaluation does not depend on its batch
-        alone = model(collate([pos.state]))
-        m = pos.move_count
-        assert torch.allclose(out.policy_logits[i, :m], alone.policy_logits[0, :m], atol=1e-4)
-        assert torch.allclose(out.value_logits[i], alone.value_logits[0], atol=1e-4)
+        g = _alone_gaps(model(collate([pos.state]), return_trunk=True), out, i, pos.state, batch)
+        assert g["heads"] <= BATCH_ATOL and g["trunk_max"] <= TRUNK_ATOL, (i, g)
 
 
 def test_every_switch_on_real_positions(mixed_positions):
@@ -94,24 +110,19 @@ def test_every_switch_on_real_positions(mixed_positions):
     _covers_exactly_the_moves(out, [pos])
 
 
-def _close(a, b, atol_trunk, atol):
-    assert torch.allclose(a.trunk, b.trunk, atol=atol_trunk), float((a.trunk - b.trunk).abs().max())
-    assert torch.allclose(a.value_logits, b.value_logits, atol=atol)
-    v = a.move_valid
-    assert torch.allclose(a.policy_logits[v], b.policy_logits[v], atol=atol)
-
-
 @pytest.mark.parametrize("seed", [0, 1])
 def test_cached_equals_one_full_pass_on_a_real_game(seed):
     """Positions along a real game, evaluated incrementally (one causal epoch, the store shared
-    across them) against one full block-causal pass each - FP32, 2 layers."""
+    across them) against one full block-causal pass each - FP32, 2 layers, every output at
+    ``tests/net/test_cache.py``'s tolerances (its ``_close``; until 2026-11-28 the trunk, the value
+    and the policy logits alone, the heads at 1e-4)."""
     model = build_model(NetConfig(trunk_dtype="fp32", n_layers=2, attn_scope="block_causal"), seed=seed).eval()
     cached = CachedEvaluator(model)
     positions = _record_positions("branching")
     epoch = cached.root_epoch(positions[0].state)
     for pos in positions:
         out = cached.evaluate(pos.state, epoch)
-        _close(out, reference_output(model, pos.state), atol_trunk=2e-5, atol=1e-4)
+        _close(out, reference_output(model, pos.state))
         _covers_exactly_the_moves(out, [pos])
     assert cached.store.hits > 0  # later positions reuse earlier positions' frozen boards
 
@@ -128,9 +139,9 @@ def test_cached_equals_one_full_pass_on_random_play():
             child.apply(move)
             if not child.info().obligations_met:
                 pos = child.position()  # mid-action, before the shift
-                _close(cached.evaluate(pos.state, epoch), reference_output(model, pos.state), atol_trunk=2e-5, atol=1e-4)
+                _close(cached.evaluate(pos.state, epoch), reference_output(model, pos.state))
             child.close()
-        _close(cached.evaluate(root.state, epoch), reference_output(model, root.state), atol_trunk=2e-5, atol=1e-4)
+        _close(cached.evaluate(root.state, epoch), reference_output(model, root.state))
 
 
 def test_f1_cached_on_a_real_position():
