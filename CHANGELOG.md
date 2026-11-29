@@ -10,6 +10,17 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - The network job's shard weights re-read after section 15.2's protocol extensions (issue 605)
+
+The first run on main 892abad (46217005172) was green with one shard at 80 of its 90 minutes: the
+net lane's extensions had grown `tests/net/test_cache.py` from 291 to 1,064 s on the runner, and
+`test_invariance.py`, `test_fork_protocol.py` and C27's A1 matrix with it. `python/tests/conftest.py`'s
+`_FILE_SECONDS` now takes, for each of the 13 heavy files, the larger of its figures on the two runs
+read so far; collection gives six shards estimated at 39 minutes each, 2,977 tests, disjoint, their
+union the whole.
+
+Spec: no part of the spec describes the CI job.
+
 ### 2026-11-29 - Section 15.3's tree-form row counted: about 3 evaluations per complete turn under the four gates
 
 `t5d-tree-count --by-range`, the command in `docs/MEASUREMENTS.md`, run on main 892abad over the

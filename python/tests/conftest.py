@@ -63,25 +63,26 @@ def pytest_configure(config):
 
 #: Seconds on a CI runner of the files whose tests cost far more than the suite's typical test, for
 #: the shard split below: each file's share of its shard's 40 slowest tests (``--durations=40`` in
-#: network.yml) on run 46070952187 (main 0d81cc3, 2026-11-28) - a lower bound for a file with
-#: slow tests outside its shard's 40. A file not listed weighs ``_SECONDS_PER_TEST`` per collected
-#: test (that run: about 1.3 s a test outside the files listed). Re-read them from the latest run
-#: when a shard nears its 90 minutes. (The development machine is no guide: the same files took
-#: from 0.6x to 1.9x these.)
+#: network.yml), the larger of two runs - 46070952187 (main 0d81cc3) and 46217005172 (main 892abad,
+#: 2026-11-29, after section 15.2's protocol extensions, when one shard reached 80 of its 90
+#: minutes) - a lower bound for a file with slow tests outside its shard's 40. A file not listed
+#: weighs ``_SECONDS_PER_TEST`` per collected test. Re-read them from the latest run when a shard
+#: nears its 90 minutes. (The development machine is no guide: the same files took from 0.6x to
+#: 1.9x these, and one file's figure moved 2x between two runs on the runner.)
 _FILE_SECONDS: dict[str, float] = {
-    "tests/engine/test_phase_form.py": 1915.0,
+    "tests/engine/test_phase_form.py": 2183.0,
+    "tests/net/test_turn_refresh_matrix.py": 1682.0,
     "tests/net/test_turn_refresh_matrix_a5.py": 1500.0,
-    "tests/net/test_turn_refresh.py": 924.0,
-    "tests/net/test_turn_refresh_matrix.py": 909.0,
-    "tests/net/test_chunked.py": 807.0,
+    "tests/net/test_turn_refresh.py": 1163.0,
+    "tests/net/test_cache.py": 1064.0,
+    "tests/net/test_chunked.py": 819.0,
+    "tests/net/test_invariance.py": 572.0,
+    "tests/net/test_phase_form.py": 412.0,
+    "tests/net/test_fork_protocol.py": 401.0,
     "tests/engine/test_cached_tree_form.py": 362.0,
     "tests/net/test_n2_model.py": 333.0,
     "tests/engine/test_cached_variants.py": 322.0,
-    "tests/net/test_cache.py": 291.0,
-    "tests/net/test_phase_form.py": 246.0,
-    "tests/net/test_invariance.py": 197.0,
     "tests/train/test_smoke.py": 181.0,
-    "tests/net/test_fork_protocol.py": 168.0,
 }
 _SECONDS_PER_TEST = 1.5
 

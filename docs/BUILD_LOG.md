@@ -9832,6 +9832,11 @@ edits 303-304; the MT-01/02/03 review fixes (2026-11-02) issue 409 (edit 301 cor
     now each file's seconds among its shard's 40 slowest on that run (13 files; lower bounds), 1.5 s
     a test for the rest; collection gives six shards estimated at 31-32 minutes each, 2,793 tests,
     disjoint, their union the whole.*
+    *2026-11-29, after section 15.2's protocol extensions (run 46217005172, main 892abad): green, the
+    shards at 38, 14, 68, 80, 38 and 31 minutes - the one at 80 holding C27's A1 matrix and
+    `test_cache.py`, which the extensions had grown from 291 to 1,064 s. The weights are now the
+    larger of the two runs' figures for each heavy file (13 files); collection gives six shards
+    estimated at 39 minutes each, 2,977 tests, disjoint, their union the whole.*
 
 <!-- A new list, so that the numbers from 700 render as written. -->
 
