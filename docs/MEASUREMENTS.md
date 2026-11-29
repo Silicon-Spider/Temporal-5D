@@ -2060,12 +2060,16 @@ of "< 50 boards" and "50-99" with 1, 2 and 3 mandatory boards, 8 and 16 with 4 o
 6, 6, 1 and 4 in "100-199" (the cells the human games can fill; none at 200+). In "< 50
 boards, 1 mandatory" - the cell holding most turns - they are at actions 8 to 28, median 16.
 
-**Expected run time: minutes.** A timed sample before the H1 fix (2026-11-29, `dev-r`, a
-shared machine - the network lane's tests beside it; a time, not a figure of the row): the
-same command with `--max-per-cell 2 --threads 1` counted 23 turn starts by 4 arms in 55.9 s
-- 2.4 s a turn start, 0.6 s a search. At that rate the 191 turn starts take about 8 minutes on
-one thread, 1 to 2 with `--threads 8`. The wall time is printed on standard error. A
-sample's own counts are not recorded here: two turn starts a cell are not the row's figure.
+**Expected run time: minutes - about 25 on one thread at the sample's load.** A timed
+sample on the final tree of the review's fix round (2026-11-29, `dev-r`, a shared machine -
+other lanes' jobs beside it, the load 99% before and 94% after; a time, not a figure of the
+row): the same command with `--max-per-cell 2 --threads 1` counted 23 turn starts by 4 arms in
+184.1 s - 8.0 s a turn start, 2.0 s a search - and the process took 184.3 s, so reading and
+choosing from the 761 records took about 0.2 s. At that rate the 191 turn starts take about 25
+minutes on one thread, less on a quiet machine (an earlier, unrecorded sample is withdrawn -
+the review's M4); `--threads 8` divides it where the cores are free. The wall time is printed on
+standard error; the fix round's session-log entry has the sample's lines. A sample's own counts
+are not recorded here: two turn starts a cell are not the row's figure.
 
 ### D2's flat form: the turn generator's time to its first k turns and per widening step, by board-count range and mandatory count (command; not yet measured on a quiet machine)
 
@@ -2108,19 +2112,23 @@ play, for cost only), two games a class.
 build/engine/t5d-turngen-time --record-list build/t0db.txt --every 4 --max-per-cell 20 --per-record 1 --synthetic --games 2 --seed 1 --rounds 7 --k0 16 --widen 16 --generator-nodes 200000 --score-scale 3 --score-seed 1 --pin 2 --per-position --json build/turngen-time.json > build/turngen-time.txt
 ```
 
-**Expected run time: seconds.** A smoke run on the shared machine (2026-11-29; two turn
-starts a cell and one synthetic game a class, 2 rounds - 28 positions by 3 rounds) took 0.4 s
-in all, the timed rounds 0.1 s of it; the full command is about ten times the positions and
-three times the rounds. It is bounded by the node budget: a generator that spends all 200,000
-nodes takes under a second. That run is not a measurement (the machine was 60-70% busy) and
-its times are not recorded. What it showed about the figures' shape, which the tool's output
-now carries: a generator records up to 32 realisations of one point in a step, so many a
-`next()` returns a turn already found - the **median** widening step can be near zero while
-the cost sits in the tail - and the tool prints the steps' **mean** beside their median and
-95th percentile; and two of the three synthetic positions at 200 boards or more had no legal
-turn at all (random pseudo-legal play), which the "exhausted" column counts. The arithmetic
-is tested (`engine/tests/test_turn_cells.cpp`: the medians, percentiles and means, a turn no
-position reached, and the tool run on records written there); no figure is recorded yet.
+**Expected run time: seconds.** A smoke run on the shared machine (two turn starts a cell and
+one synthetic game a class, 2 rounds - 28 positions by 3 rounds; first 2026-11-29 on the
+lane, then on the final tree of the review's fix round, whose session-log entry has its lines)
+took 0.378 s in all, the timed rounds 0.1 s of it, the machine 55.6% busy over them; the full
+command is about six times the positions (161 of the records' with 20 a cell, and 10
+synthetic) and eight rounds against three. That run is not a measurement and its times are
+not recorded. What it showed about the figures' shape, which the tool's output now carries: a
+generator records up to 32 realisations of one point in a step, so many a `next()` returns a
+turn already found - the **median** widening step can be near zero while the cost sits in the
+tail - and the tool prints the steps' **mean** beside their median and 95th percentile; and two
+of the three synthetic positions at 200 boards or more (401 and 602 boards) had no legal turn
+at all (random pseudo-legal play), which the "exhausted" column counts. (The lane's text added
+that a generator spending all 200,000 nodes takes under a second; no position of the run spent
+them, so that is not shown and is withdrawn - review finding M4.) The arithmetic is tested
+(`engine/tests/test_turn_cells.cpp`: the medians, percentiles and means, a turn no position
+reached, the widening steps' edge, the clock's start, the refusals and the cells by mandatory
+count, and the tool run on records written there); no figure is recorded yet.
 
 ### D2's flat form: a point's realisations, and the memory a flat node holds (counts and heap; no threshold, no verdict)
 

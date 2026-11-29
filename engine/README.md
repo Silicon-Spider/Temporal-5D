@@ -1396,7 +1396,8 @@ those four numbers. (Review finding H1, 2026-11-29: the human games are one vari
 record's action 0 is one position, and the first selection filled "< 50 boards, 1 mandatory"
 with 25 copies of the start; with the copies removed but each record's first eligible turn
 start still taken, 24 of the 25 were at actions 4 and 8, and a `--min-action` default only
-moved the cell to that one index - measured at 8, 12, 16 and 20 - so the record's share is
+moved the cell to that index - measured at 8, 12, 16 and 20: 25, 25, 25 and 24 of the 25
+there - so the record's share is
 spread instead and `--min-action` stays 0. Build-log issue 418 (f).) The records come on the
 command line (directly, or `--record-list`): no code names a corpus. The readings each row
 needed are build-log issues 418 and 419 - the build's, for the user to confirm; each tool
@@ -4584,8 +4585,9 @@ gave - and those baselines came out unchanged, count for count, with the arm bes
 every ruleset: 1,629 searches, 3,638 decided, 45 unknown, 1,707 df-pn searches, 2,245 inner
 claims). Asserted of the arm: no contradiction, no certificate failure, a search wherever the
 other arms searched, at least half of what one of the other arms decides on average, and - in
-the two default tests - floors from its own baseline, the same on two runs (2026-11-28 and
-29), with the other arms' margins:
+the two default tests - floors from its own baseline, the same on 2026-11-28 and on three runs
+on 2026-11-29 (the review's fix round, its session-log entry has the lines), with the other
+arms' margins:
 - constructed: 28 searches, 28 roots solved with their claims, 358 claims (120 win, 130 loss,
   108 draw), 244 comparisons - 242 decided and agreeing, 2 unknown - 136 inner claims, 10
   solved losses whose children are at more than one distance; every one of its 250 df-pn
@@ -4605,8 +4607,10 @@ kings-only wins in 3 whose graph arms need a transposed child to raise its paren
 bound - `mcts_solver_proves_through_path_local_nodes_and_transpositions` solves each under
 both Q4 readings and the ply split and the tree form, each as a tree and as a graph, every
 claim held by df-pn. (On the fourteen constructed positions a loss is never proven through a
-path-local node: one board's every move shifts the present, so it fires a gate.) With the arm the constructed test takes about 5 s and the every-ruleset
-test 64 to 73 s by name (a shared machine).
+path-local node: one board's every move shifts the present, so it fires a gate.) With the arm
+the constructed test took 5.0 s and the every-ruleset test 93.0 s by name on 2026-11-29 (a
+shared machine: its load 93% after the run; the fix round's session-log entry), and
+`mcts_solver_proves_through_path_local_nodes_and_transpositions` about 10 s.
 
 ### t5d-solver-check (the offline mode)
 

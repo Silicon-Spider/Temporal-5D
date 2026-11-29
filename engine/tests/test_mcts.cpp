@@ -895,9 +895,9 @@ void every_ruleset_against_dfpn(int two_board, int turns, int games, std::uint64
 // certified when the arms before it asked.)
 //
 // `floors`: the arm's own baseline where one was taken (the default tests:
-// deterministic - one thread, node budgets - and the same counts on two runs,
-// 2026-11-28), with the margins the other arms' floors have; none for the
-// long twin, whose relative floor stands.
+// deterministic - one thread, node budgets - and the same counts on two runs
+// on 2026-11-28 and three on 2026-11-29), with the margins the other arms'
+// floors have; none for the long twin, whose relative floor stands.
 struct TreeGraphFloors {
   std::size_t min_decided = 0;
   std::size_t max_unknown = std::numeric_limits<std::size_t>::max();
@@ -984,10 +984,11 @@ TEST(mcts_solver_agrees_with_df_pn_on_constructed_mates) {
   // readings solved with their claims, every kind of claim among its
   // comparisons.
   CHECK_EQ(tree_graph_roots, std::size_t{28});
-  // Its baseline (2026-11-28, the same on two runs: 28 searches, 242 decided,
-  // 2 unknown, 136 inner claims, 10 losses whose children are at more than one
-  // distance; every df-pn question answered from the memo the five arms
-  // filled), with the margins of the five arms' floors below.
+  // Its baseline (2026-11-28, the same on two runs and on three on 2026-11-29:
+  // 28 searches, 242 decided, 2 unknown, 136 inner claims, 10 losses whose
+  // children are at more than one distance; every df-pn question answered
+  // from the memo the five arms filled), with the margins of the five arms'
+  // floors below.
   TreeGraphFloors floors;
   floors.min_decided = 180;
   floors.max_unknown = 8;
@@ -1042,10 +1043,10 @@ TEST(mcts_solver_agrees_with_df_pn_under_every_ruleset) {
   DfpnCheckOptions options;
   options.nodes = 50'000;
   every_ruleset_against_dfpn(6, 2, 1, 250, options, t5d_test::solver::Graphs::TreeForm, all);
-  // Its baseline (2026-11-28, the same on two runs: 543 searches, 209 roots
-  // solved, 846 decided, 5 unknown, 445 inner claims; 21 df-pn searches of its
-  // own, the rest from the memo the three trees filled), with the margins of
-  // the three arms' floors below.
+  // Its baseline (2026-11-28, the same on two runs and on three on 2026-11-29:
+  // 543 searches, 209 roots solved, 846 decided, 5 unknown, 445 inner claims;
+  // 21 df-pn searches of its own, the rest from the memo the three trees
+  // filled), with the margins of the three arms' floors below.
   TreeGraphFloors floors;
   floors.min_decided = 630;
   floors.max_unknown = 15;

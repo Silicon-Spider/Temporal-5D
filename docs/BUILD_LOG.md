@@ -813,8 +813,18 @@ pushed after every commit, taking main by merge, never rebase (re-check with `gi
   the build with `--werror`, the default suite 935 of 935, the Lazy SMP test x3, ruff, pytest,
   verify. The commit-tier and nightly gates are the main loop's at the merge - every truth
   source is recompiled under the flag. Not run, each a command in docs/MEASUREMENTS.md: the
-  tree-form counts (about 12 minutes), the turn generator's timing and the input assembly's
-  (quiet machine). The lane is idle.
+  tree-form counts (191 turn starts, about 25 minutes on one thread at a shared machine's
+  load), the turn generator's timing and the input assembly's (quiet machine). **Then its
+  review's fix round (2026-11-29, main fb1a6ca merged first; not merged):** every finding fixed
+  as the main loop decided - H1 (the turn-start selection takes each position once and spreads
+  a record's share of a cell; issues 418 (f), 419 (f)), M1 with L2/L8/L9 (the ladder's worker
+  thread under an allocation failure; issue 604), M2/L3 (the GCC draft), M3 (the tree-form
+  figure is an aggregate), M4 (every figure re-run and traced, or withdrawn), M5 (edits 435
+  and 436 complete), L1/L4/L5, and the 17 mutation survivors killed (the session log's table;
+  G4 and G7 by positions found for them, issue 400 (e)). Verified: the build with `--werror`, the default suite 939 of 939, the new and changed
+  tests by name, `long_mcts_solver_agrees_with_df_pn`, the Lazy SMP test x3 (293 against 311 / 311 /
+  312), ruff, pytest on the touched files, verify; the commit-tier gate is the main loop's at the
+  merge. The lane is idle.
 - `lane/search` (from main 2b752ba, 2026-10-23) - E10 redone and merged (Hunt under 100
   boards, the settling scans under 50, the asset map - off in self-play until I2's steered
   visits are validated, issue 450 - Guard's hook built and off, H44's audit-lane tooling;
@@ -1472,6 +1482,7 @@ threads reach at least one thread's sum (one retry on a shared machine).
 | 2026-11-27 | Register E12's review round (`mcts.cpp`: a collision under a Gumbel root ends the batch; the memory budget's Gumbel term; `validate`'s refusals) | lane/engine dd0c073, after the whole `--werror --test` run (b418c98; its own run 293 / 314) | dev-r, 24 logical; another lane's runs beside; load 64 / 19 / 31% before, 21 / 56 / 12% after | 32 | 293 / 293 / 293 | 314 / 314 / 316 | none | pass x3 |
 | 2026-11-27 | register E12 into main (the Gumbel root search, part 1, with its review round; `mcts.cpp`'s root hooks, off; the main loop's merge battery) | main c2f9013 + lane/engine 68dc4b6, merged tree before the commit | dev-r, 24 logical; a net mutation pass running beside it; load 7% before, 10% after | 32 | 293 / 293 / 293 | 312 / 312 / 310 | none | pass x3 |
 | 2026-11-29 | issue 603's build flag (every source recompiled with `-fno-assume-sane-operators-new-delete`; no scanner, prover or search source changed) and issue 604 (`ladder.cpp`'s catches) | lane/engine, the tree committed as 384053b to 24389cc, before the commits; after the whole default run (935 of 935; its own run 293 / 314) | dev-r, 24 logical; the net lane's tests running beside (two python processes); load not read | 32 | 293 / 293 / 293 | 311 / 310 / 310 | none | pass x3 |
+| 2026-11-29 | the lane's review fix round (`ladder.cpp`'s worker thread under an allocation failure, a test-only job hook; the turn tools and their selection; tests; no scanner, prover or search source changed) | lane/engine 0867502 + the records commit's comment-only edits, the tree before the commit; after the whole default run (939 of 939) | dev-r, 24 logical; other lanes' jobs running; load 28 / 68 / 48% before, 36 / 54 / 65% after | 32 | 293 / 293 / 293 | 311 / 311 / 312 | none | pass x3 |
 
 ## Environment
 
@@ -7513,7 +7524,7 @@ edits 303-304; the MT-01/02/03 review fixes (2026-11-02) issue 409 (edit 301 cor
     each record's first eligible turn start in a cell, so "< 50 boards, 1 mandatory" - the cell
     holding most turns - held 25 copies of the Standard start; with the copies removed it held
     24 of 25 positions at actions 4 and 8, and a `--min-action` default only moved the whole
-    cell to that one index (measured at 8, 12, 16 and 20: 25 of 25 there each time) - so the
+    cell to that one index (measured at 8, 12 and 16: 25 of 25 there; at 20, 24 of 25) - so the
     record's share is spread over its eligible turn starts and `--min-action` stays 0.
     Measured on the human games (the selection alone, 2026-11-29): 5,749 distinct positions
     eligible, 1,868 duplicates left out, 191 counted; that cell at actions 8 to 28, median 16. Counts, deterministic: no quiet machine
@@ -9661,6 +9672,16 @@ edits 303-304; the MT-01/02/03 review fixes (2026-11-02) issue 409 (edit 301 cor
       allocation - the verdict's room ("terminate called after throwing an instance of
       'std::bad_alloc'", exit 0xC0000409). The run's counts are in the session log (the fix
       round's entry).
+      *Re-run on the final tree of the fix round (2026-11-29; review finding M4 - the figures
+      above had no recorded run): every figure reproduces - Hunt's gather 4,779 allocations,
+      4,674 of them the job's (counted now through the job hook) and 4,674 faults inside it;
+      the settling scan's 4,780, 4,675 and 4,675; 4,675 searches asking the game's prover
+      again, no fact flipped; with 25a6949's synchronous catch put back the sweep fails 18,703
+      checks and standard error holds 9,349 reports; the same tree built without the flag
+      (`if(FALSE)` for CMake's check, a build directory of its own) dies in the sweep with a
+      segmentation fault (exit 139). The sweep now also holds every allocation of the gather
+      failed exactly once and the faults inside the job equal to the job's allocations (the
+      mutation pass's S2, S2b and S3). The lines are in the fix round's session-log entry.*
 605. **The network job's shard 1 of 4 passed its 90 minutes after decision 7's merge** (CI:
     `.github/workflows/network.yml`, `python/tests/conftest.py`; the main loop, 2026-11-28; run
     46052141668 on d470681, cancelled at the limit while the other three shards passed in 26-52
@@ -13345,3 +13366,154 @@ no home; the block 435 onwards the main loop assigned).*
     (293 against 311 / 310 / 310); ruff; pytest on the touched files; verify. The agent stopped at
     the account's usage limit before writing this entry and item 5's records; the main loop
     wrote them from its run files.
+- **2026-11-29 - The review's fix round** (`lane/engine`, from d9522aa; main fb1a6ca merged first,
+  c81961c; the two-lens review of 25a6949..d9522aa - correctness: 1 HIGH, 5 MEDIUM, 6 LOW;
+  mutation: 56 mutants, 17 survivors - and the main loop's decisions on every finding). Commits:
+  25d566d (H1), a182b05 (M1, L2, L8, L9), d7202ed (M2, L3), c8678d3 (M3), 45647b5 (M5), 8913946
+  (L1, L4, L5), 3cf847c (S2, S2b, S3, T8, T9, T12, T13, C1), 61f7a62 (P4, P11, P13, P14, P15),
+  0867502 (G2, G4, G7), and this entry's commit (M4: the figures traced, the records). Runs on
+  `dev-r`, MSYS2 g++ 16.2.0, Release with issue 603's flag, the machine shared with other lanes'
+  jobs throughout (its load given where a time is).
+  - **H1** - the turn-start selection takes each position once (the 5D Zobrist key, the states
+    then compared whole: MCGS's `NodeKey::State`) and spreads a record's share of a cell over
+    its eligible turn starts there; issues 418 (f), 419 (f). The selection alone on the human
+    games (`t5d-tree-count --by-range --record-list build/t0db.txt --every 4 --max-per-cell 25
+    --per-record 1 --evaluations 1 --arms tree-none`), the cell "< 50 boards, 1 mandatory":
+    before the fix 25 copies of the start; the copies removed and each record's first eligible
+    turn start still taken - actions 0, 4 (x16), 8 (x8); with `--min-action` 8, 12, 16 - all 25
+    at that index, and at 20 all but one (a 24); spread (the fix, `--min-action` 0) - actions 8
+    to 28, median 16. The tool's lines on the final tree: "turn starts: 29282 their records
+    play on from (none a game end); eligible - the action index 0 or more and a multiple of 4, a
+    position not met before - 5749; counted 191 ..." and "1868 turn starts at those action
+    indices were a position an earlier record had ... and were left out".
+  - **M1, L2, L8, L9** - the worker thread's room for a verdict guarded, `report_contradiction`
+    `noexcept` and allocation-free, a test-only job hook; the new worker-thread sweep: "the
+    asynchronous ladder's Hunt job: 4674 allocations on its worker thread, 4674 faults, each
+    counted out of memory and rethrown by take() (4674), none a contradiction" and the root
+    settling job's "4675 ... 4675 ... (4675)". With the old unguarded push the test ends the
+    process: "terminate called after throwing an instance of 'std::bad_alloc'", exit
+    -1073740791 (0xC0000409).
+  - **M2, L3** - the GCC draft states what was run. Its reproducer re-run (MSYS2 g++ 16.2.0
+    Rev3, `x86_64-w64-mingw32`, `sizeof(long)` 4): `-O1` x3 "every deque is consistent after
+    the failed emplace_back"; `-O2` x3 "allocation 5 throws: size() is 190975 / 201471 /
+    18446744073709212671 after 639 emplace_backs" (exit 1); `-O3` x3 "... 191999 /
+    18446744073709505535 / 18446744073709224703 ..."; `-O2 -fno-assume-sane-operators-new-delete`
+    "every deque is consistent after the failed emplace_back".
+  - **M3, M5** - records only: "evaluations per complete turn" is an aggregate over the tree
+    (issue 418 (b), edit 436, `turn_cells.hpp`, MEASUREMENTS, README, the tool's definitions);
+    edit 435 carries section 15.7's Gate 1 item 2, edit 436 section 8.2's sentence.
+  - **L1, L4, L5** - netplay's cut after the end verdict (the new test, on the old loop: "assert
+    ('cut', None, '*', 1) == ('checkmate', 0, '1-0', 1)"); the scores' seed mixed with the
+    position's Zobrist key; a generator refusal counted ("refused: 0 positions the generator
+    refused ...", the JSON's `refused`).
+  - **M4 - the figures re-run on the final tree** (0867502; this commit changes comments and
+    records only):
+    - the solver's df-pn tests by name - `mcts_solver_agrees_with_df_pn_on_constructed_mates`
+      5.0 s, `..._under_every_ruleset` 93.0 s (load 93% after; three runs today, the same
+      counts): "constructed, the tree form under graph search: 28 searches, 28 roots solved; 358
+      claims (120 win, 130 loss, 108 draw; 194 game ends and 0 too deep not asked); 244
+      comparisons, 242 decided, 242 agreed, 2 unknown, 0 listings undecided; 0 contradictions;
+      df-pn 250 questions (0 searched): 0 proofs ...; 0 certificate failures", its "136 inner
+      claims ... 10 losses, 0 wins; path-local nodes 580, transposition hits 44"; "constructed:
+      140 searches, 140 roots solved; 1846 claims (604 win, 654 loss, 588 draw ...); 1224
+      comparisons, 1214 decided, 1214 agreed, 10 unknown ...; df-pn 1254 questions (214
+      searched): 159 proofs (159 certified by E4 ...)", "684 inner claims ... 50 losses, 0 wins;
+      path-local nodes 0, transposition hits 53"; "every ruleset, the tree form under graph
+      search: 543 searches, 209 roots solved; 1258 claims (537 win, 585 loss, 136 draw ...); 851
+      comparisons, 846 decided, 846 agreed, 5 unknown ...; df-pn 851 questions (21 searched): 21
+      proofs (21 certified by E4 ...)", "445 inner claims ... path-local nodes 17372,
+      transposition hits 5252"; "every ruleset: 1629 searches, 640 roots solved; 5704 claims ...;
+      3683 comparisons, 3638 decided, 3638 agreed, 45 unknown ...; df-pn 3683 questions (1707
+      searched): 1473 proofs (1473 certified by E4 ...)", "2245 inner claims ... path-local nodes
+      0, transposition hits 0". The README's "64 to 73 s", in no recorded run, is replaced.
+    - row 18 (`turngen_equals_the_exhaustive_listing_on_every_variant`, 2.8 s): fifteen lines
+      "<variant> 3 of 3 turn starts compared" and "Misc - Timeline Battleground 1 of 3 turn
+      starts compared"; "[variants] 92 positions (26 multi-board), 20958 turns, 21760 ties, 10
+      with two creations, 184 budget cuts" - 225c2e1's "15 at three turn starts of three,
+      Timeline Battleground at one" holds.
+    - the tree-form sample (`t5d-tree-count --by-range --record-list build/t0db.txt --every 4
+      --max-per-cell 2 --per-record 1 --evaluations 400 --arms ply,tree,tree-rewind,tree-none
+      --threads 1`; load 99% before, 94% after): "t5d-tree-count --by-range: 23 turn starts x 4
+      arms counted in 184.1 s on 1 thread"; "records: 761 read in the order given under the
+      standard rules (35 refused or not read to their end ...)"; "turn starts: 29282 ... 5749;
+      counted 23 ..."; "1868 turn starts ... left out"; the process 184.3 s. The lane's 55.9 s
+      and "a third of a second" (no recorded run) are withdrawn; MEASUREMENTS gives this run.
+    - the timing tool's smoke run (`t5d-turngen-time --record-list build/t0db.txt --every 4
+      --max-per-cell 2 --per-record 1 --synthetic --games 1 --seed 1 --rounds 2 --k0 16 --widen
+      16 --generator-nodes 200000 --score-scale 3 --score-seed 1 --per-position`; process 0.378
+      s): "records: 761 read ... 5749 (1868 at those indices a position met before ...); taken
+      23 ..."; "synthetic: ... 5 turn starts (0 games did not reach their board count, 0
+      positions with no mandatory board left out) ..."; "load: ... 56.6% 54.0% (median 55.3%,
+      greatest 56.6%); over the counted rounds together 55.6% ..."; "run: 28 positions x 3
+      rounds in 0.1 s (sink 54507)"; "refused: 0 positions ..."; "synthetic N400 T10 seed
+      400101271: 401 boards, 10 mandatory, 10 playable; 0 turns (exhausted)" and "synthetic N600
+      T12 seed 600121885: 602 boards, 12 mandatory, 12 playable; 0 turns (exhausted)" (N240's
+      246 boards: 32 turns). "A generator that spends all 200,000 nodes takes under a second" -
+      no position of the run spent them - is withdrawn.
+    - the ladder fault sweep (`mcts_fault_an_allocation_failure_inside_a_ladder_job_is_no_contradiction`):
+      "Hunt: 4779 allocations in the gather (every 1 failed), 4674 of them the job's; 4779
+      faults, 4674 of them inside the job (each counted out of memory, none a contradiction), 0
+      searches asked the ladder again after one, 0 facts flipped" and "the root's settling scan:
+      4780 allocations ..., 4675 of them the job's; 4780 faults, 4675 of them inside the job
+      ..., 4675 searches asked the ladder again after one, 0 facts flipped"; 9.8 s by name in the final checks.
+    - issue 604's two checks that the sweep bites, re-made on the final tree in a scratch copy:
+      25a6949's synchronous catch put back - "[FAIL]
+      mcts_fault_an_allocation_failure_inside_a_ladder_job_is_no_contradiction (18703
+      failures)", 9,349 reports "t5d verification ladder: a hunt job of decision 1 threw - a
+      contradiction in the rules code: std::bad_alloc" (and root_settling's); CMake's check made
+      `if(FALSE)` (no flag; a build directory of its own) - the sweep "[rc=139]", a segmentation
+      fault.
+  - **The survivors re-run** on a scratch copy of the final tree with the review's harness
+    (`build/mainloop-scratch/rv-engine-gaps/mut/harness.py`: each mutant's exact text, two of
+    them re-aimed where this round moved it - S3 past the sweep's two new lines, T12 past the
+    generator's new `try`; C1 by its `cmake_mutant.sh`, re-pathed), each built and run alone:
+
+    | ID | Result | The failing assertion (first) |
+    |---|---|---|
+    | L8 | KILLED | `test_mcts_faults.cpp:1878 CHECK_EQ(st.contradictions, std::uint64_t{0}) failed: 1 vs 0` (and `:1879` out_of_memory 0 vs 1, `:1898` "a contradiction in the rules code" printed; 18,696 failures) |
+    | L9 | KILLED | `test_mcts_faults.cpp:1886 CHECK(threw) failed`; `:1900 CHECK_EQ(rethrown, ...) failed: 0 vs 4674` (9,351 failures) |
+    | S2 | KILLED | `test_mcts_faults.cpp:1783 CHECK(std::all_of(failed_at ...)) failed`; `:1784 CHECK_EQ(faults, total) failed: 2389 vs 4779`; `:1790 CHECK_EQ(in_jobs, job) failed: 2387 vs 4674` |
+    | S2b | KILLED | `:1783` the same; `:1784 ... 3779 vs 4779`; `:1790 ... 3777 vs 4674` |
+    | S3 | KILLED | `test_mcts_faults.cpp:1790 CHECK_EQ(in_jobs, static_cast<std::size_t>(job)) failed: 4479 vs 4674` (and 4480 vs 4675) |
+    | G2 | KILLED | `test_mcts.cpp:935 CHECK(out.tree_graph_runs.path_local >= floors.min_path_local) failed`, `:936` transposition hits, `:937 CHECK(out.tree_graph_runs.path_local > 0) failed`, `:938` (both df-pn tests) |
+    | G4 | KILLED | "path_local_loss_in_2 under the tree form, graph: the root is not solved"; `test_mcts.cpp:1111 REQUIRE(root.has_value()) failed` |
+    | G7 | KILLED | "kings_win_in_3 under the ply split, graph: the root is not solved"; `test_mcts.cpp:1111 REQUIRE(root.has_value()) failed` |
+    | T8 | KILLED | `test_turn_cells.cpp:745 CHECK_EQ(number_after(json, "\"turn_starts\":", ...), w.turn_starts) failed: 6 vs 4` |
+    | T9 | KILLED | `test_turn_cells.cpp:918 CHECK_EQ(number_after(jt, "\"mandatory\":", ...), s.mandatory) failed: 3 vs 1` |
+    | T12 | KILLED | `test_turn_cells.cpp:564 CHECK(spun.first[0] >= static_cast<double>(probe.calls) * 1e-3) failed` |
+    | T13 | KILLED | `test_turn_cells.cpp:527 CHECK_EQ(... edge).steps.size(), std::size_t{1}) failed: 2 vs 1`; `:529` |
+    | P4 | KILLED | `test_each_games_parts_are_its_own`: `assert [1.0, 2.0] == [1.0, 1.0]` |
+    | P11 | KILLED | `test_the_budget_is_the_runs_and_is_checked_before_each_game`: `assert ['turn_cap', ..., 'turn_cap'] == ['turn_cap']` |
+    | P13 | KILLED | `test_each_part_is_timed_between_its_own_two_clock_reads`: `assert (2.0, 2.0, 2.0, 4.0, 2.0) == (2.0,) * 5` |
+    | P14 | KILLED | the same test: `assert (2.0, 4.0, 2.0, 2.0, 2.0) == (2.0,) * 5` |
+    | P15 | KILLED | `test_the_budget_is_the_runs_and_is_checked_before_each_game`: `assert ['turn_cap', ..., 'turn_cap'] == ['turn_cap', 'cut']` |
+    | C1 | KILLED | `test_turn_cells.cpp:806 CHECK(contains(build, "-fno-assume-sane-operators-new-delete")) failed` (an assertion now; the sweep still dies, rc 139) |
+
+  - **G4 and G7's positions** were built, not argued away: a scratch scan (a test in a scratch
+    copy, never committed) of 1,500 seeded random 4x4 set-ups of two mandatory boards, each
+    searched under the ply split's graph, the tree form's graph and the tree form, with the
+    engine as it is and under each mutant: the G4 mutant cost 196 positions the tree form
+    graph's root claim, the G7 mutant 89 the graph arms' (the trees kept theirs). Four of them
+    are `graph_decided()`; `mcts_solver_proves_through_path_local_nodes_and_transpositions`
+    (about 10 s): "graph-decided, three arms: 24 searches, 24 roots solved; 876 claims ...; 820
+    comparisons, 812 decided, 812 agreed, 8 unknown ...; df-pn 820 questions (140 searched): 127
+    proofs (127 certified by E4 ...)" and "graph-decided, the tree form under graph search: 8
+    searches, 8 roots solved; 252 claims ...; 246 decided, 246 agreed, 2 unknown ... path-local
+    nodes 1080, transposition hits 242".
+  - **Checks** (the final tree, 0867502 with this commit's comment-only edits): the build with
+    `--werror` (rc 0); `build/engine/t5d-tests` - "t5d-tests: 939 passed, 0 failed, 939 run" (1,597 s,
+    the load 50% before); the new and changed tests by name with the 37 `ladder_` tests - "t5d-tests:
+    48 passed, 0 failed, 48 run" - and the sweep alone 9.8 s; `t5d-tests --long
+    long_mcts_solver_agrees_with_df_pn` - "[ ok ] long_mcts_solver_agrees_with_df_pn" in 2,235 s,
+    "every ruleset (long), the tree form under graph search: 810 searches, 396 roots solved; 5912
+    claims ...; 3455 comparisons, 3435 decided, 3435 agreed, 20 unknown ...; 0 contradictions;
+    df-pn 3455 questions (27 searched): 26 proofs (26 certified by E4 ...); 0 certificate
+    failures", its path-local nodes 91,500 and transposition hits 21,462 (the five arms: 4,050
+    searches, 29,128 decided, 839 unknown, path-local 0, hits 17,663); the Lazy SMP test x3 - 293
+    against 311 / 311 / 312 (the log's table); `ruff check .` "All checks passed!", `ruff format
+    --check .` "151 files already formatted"; pytest (`T5D_REQUIRE_ENGINE=1`; `test_evalrate.py`,
+    `test_netplay.py`, `test_terminal_budget.py`) "62 passed in 31.03s"; `py oracles/harness.py
+    verify` rc 0 (pins, corpus, known divergences, rulebook, boundary, provenance, engine baseline,
+    golden observations: ok; its 17 notes on the release tier's proof-channel sets, on which verify
+    does not fail, as on main). Not run here: the commit-tier gate (the main loop's, at the merge)
+    and the whole `--long` suite (its one changed twin run by name).

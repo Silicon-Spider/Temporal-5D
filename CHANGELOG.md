@@ -10,6 +10,36 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-11-29 - Every figure of the lane's gaps re-run on the final tree, traced or withdrawn; the fix round's records (review finding M4)
+
+The review found figures in the README, MEASUREMENTS, the CHANGELOG entries, commit
+messages and issue 604's note with no run recorded behind them. Each was re-run on the fix
+round's final tree and the output lines recorded in the session log (`docs/BUILD_LOG.md`, "The
+review's fix round"):
+
+- **reproduced to the unit**: the solver arms' counts (constructed: 358 claims, 244 comparisons,
+  242 decided, 2 unknown, 136 inner claims, 10 losses at two distances, 250 df-pn questions from
+  the memo; every ruleset: 209 roots, 1,258 claims, 851 comparisons, 846 decided, 5 unknown, 445
+  inner claims, 21 df-pn searches and proofs), row 18's per-variant line (15 variants at three
+  of three, Timeline Battleground at one), the timing tool's smoke run (28 positions by 3 rounds,
+  0.378 s, the rounds 0.1 s; two of the three synthetic positions at 200+ boards with no legal
+  turn), and issue 604's sweep (4,779 / 4,674 and 4,780 / 4,675; 4,675 asked again; with the old
+  catch 18,703 failures and 9,349 reports; without the flag a segmentation fault);
+- **corrected**: the solver tests' times (5.0 s and 93.0 s by name, a shared machine - the
+  README's "64 to 73 s" had no run), the tree-form sample (23 turn starts by 4 arms in 184.1 s
+  at a 94-99% load; with H1's fix the full command counts 191 turn starts), "the same on two
+  runs (2026-11-28 and 29)" (the test comments said 2026-11-28; now both dates, with today's
+  three runs);
+- **withdrawn**: the tree-form sample's 55.9 s and "a third of a second", and "a generator
+  that spends all 200,000 nodes takes under a second" (no run shows them).
+- `engine/README.md`, `docs/MEASUREMENTS.md`, `engine/tests/test_mcts.cpp` (comments), the
+  lane's CHANGELOG entries (annotated, not rewritten), `docs/BUILD_LOG.md` (issue 604's note,
+  the session log's fix-round entry with the survivors' re-run table, `lane/engine`'s line
+  under "Now", the Lazy SMP log).
+
+Spec: none - records of measurements and tests; no figure here is written back over a spec
+estimate.
+
 ### 2026-11-29 - The tree form under graph search held to its graph features, and positions whose proofs turn on them (mutants G2, G4, G7)
 
 The review's mutation pass found that the solver tests' sixth arm ("tree form, graph") could
@@ -231,7 +261,7 @@ the opening's.
   transposition - the 5D Zobrist key, the states then compared whole (`GameState`'s `==`,
   MCGS's `NodeKey::State`). With the copies removed, the cell still held 24 of 25 positions at
   actions 4 and 8, and a `--min-action` default only moved the whole cell to that index
-  (measured at 8, 12, 16 and 20: 25 of 25 there each time) - so a record's share of a cell is
+  (measured at 8, 12 and 16: 25 of 25 there; at 20, 24 of 25) - so a record's share of a cell is
   now spread over its eligible turn starts there (of n, k taken: the middle of each of k equal
   parts; the middle one for k = 1) and `--min-action` stays 0. On the human games: 5,749
   distinct positions eligible, 1,868 duplicates, 191 counted; that cell at actions 8 to 28,
@@ -350,7 +380,10 @@ row with no timing and no tool. Both ask for figures "by board-count range and m
 - Run times, from samples on a shared machine (times, not figures of the rows): the tree-form
   command with two turn starts a cell counted 23 turn starts by 4 arms in 55.9 s on one thread,
   so the full command (at most 300) is about 12 minutes on one thread and 2 to 3 with
-  `--threads 8`; the timing tool's full command is seconds. The timing sample showed that many a
+  `--threads 8`; the timing tool's full command is seconds. *(Corrected by the review's fix
+  round, 2026-11-29 - finding M4: the 55.9 s sample is in no recorded run; re-run on the final
+  tree the same sample took 184.1 s under a 94-99% load, and with H1's fix the full command
+  counts 191 turn starts - `docs/MEASUREMENTS.md`, and the fix round's session-log entry.)* The timing sample showed that many a
   widening step returns a turn already found (a generator records up to 32 realisations of a
   point at once), so the tool prints the steps' mean beside their median and 95th percentile,
   and the machine's load over the counted rounds together as well as round by round.
@@ -422,7 +455,9 @@ turn-construction arm"), register C11, D2, H41 - no edit: the spec already allow
 `engine/src/ladder.cpp`: a `std::bad_alloc` thrown by a job - synchronous, or on the worker
 thread - was counted in `Stats::contradictions` and printed as "a contradiction in the rules
 code". It is let through now: not counted as one, nothing printed, rethrown to the caller (out of
-the ask, or out of `take()`). The issue's "uncounted" became "counted apart": a job that ends so
+the ask, or out of `take()`). *(The worker thread's half was incomplete - its room for a verdict
+and its report of a contradiction could still end the process: review findings M1 and L2,
+fixed in the fix round's entry above.)* The issue's "uncounted" became "counted apart": a job that ends so
 is counted in a new `Stats::out_of_memory`, because the ladder's books are a sum its tests
 assert and a job the worker took up cannot be un-asked. The synchronous path makes the room for
 its verdict inside the same `try`, and the queued path counts a job only once it is queued.
