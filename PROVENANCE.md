@@ -28,25 +28,30 @@ what it describes.
   or a rule: `data/t0database/` (MIT; see "What here did not originate here").
 - Build tools fetched by `build --bootstrap` are third-party too, and are never
   committed: see "Fetched at build time" below.
-- The project's own code is licensed under the **GPL-3.0** (`LICENSE`): see "The
+- The project's own code is licensed under the **AGPL-3.0** (`LICENSE`): see "The
   project's licence" below.
 
 ## The project's licence
 
-The project is licensed under the **GNU General Public License, version 3** - the
-`LICENSE` file, the GPL-3.0 text, from the repository's initial commit (decision
-M11).
+The project is licensed under the **GNU Affero General Public License, version
+3** - the `LICENSE` file, the AGPL-3.0 text as gnu.org publishes it, since 1
+December 2026 (the user's decision; register M11's edit is proposed as edit 438
+in `docs/BUILD_LOG.md`). From the repository's initial commit until then it was
+the GPL-3.0, and commits from that time remain available under it.
 
-- Its obligations attach when source or binaries are **distributed**. Private use,
-  and running the engine as a service, distribute nothing and are unaffected.
+- Its obligations attach when source or binaries are **distributed**, and - the
+  AGPL's one addition, its section 13 - when a **modified** version is offered to
+  users over a network: they must be offered its source. Private use, and running
+  the unmodified engine as a service, are unaffected.
 - Code from elsewhere keeps its own licence, listed below. The BSD-2-Clause code
   adapted into the ftxi driver (`oracles/drivers/ftxi/ftxi_driver.cpp`, under
-  "What here did not originate here") is GPL-compatible; its copyright notice and
+  "What here did not originate here") is AGPL-compatible; its copyright notice and
   licence text are kept at the top of that file, as its licence requires. The
   oracles are pinned submodules under their own licences, used only by the test
   harness, and never part of the engine.
-- Stockfish and Lc0 are GPL-3.0 too, so copying their code would be
-  licence-compatible - and is still refused (H29): it would end sole copyright,
+- Stockfish and Lc0 are GPL-3.0, which section 13 of each licence lets be combined
+  with AGPL-3.0 code, so copying their code would be licence-compatible - and is
+  still refused (H29): it would end sole copyright,
   which is what keeps relicensing or dual-licensing possible. Their ideas enter
   reimplemented, from papers and the Chess Programming Wiki; their code does not.
 - **Trained weights** are an open question (register part K, M11): weights are

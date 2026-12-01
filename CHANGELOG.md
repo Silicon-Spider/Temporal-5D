@@ -10,6 +10,20 @@ the spec describes the change.
 
 ## Unreleased
 
+### 2026-12-01 - The project's licence: the GPL-3.0 to the AGPL-3.0
+
+`LICENSE` now holds the GNU Affero General Public License, version 3, as gnu.org publishes it
+(SHA-256 0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0), in place of the
+GPL-3.0 text. The user's decision. The AGPL adds one duty to the GPL's, in its section 13:
+whoever lets people use a modified version over a network must offer them its source, which
+under the GPL a hosted engine never had to. Sole copyright (H29) made the change possible
+without anyone else's consent. `PROVENANCE.md`'s "The project's licence" and the licence
+comment in `python/pyproject.toml` follow. Commits before this one stay available under the
+GPL-3.0. Fractal, which copied this repository's rules engine, changed the same day.
+
+Spec: §11.0's paragraph "On licences" and its table's rows for Kairos and for Stockfish and
+Lc0; register M11, H29 and part K's row "Licence of trained weights" - proposed edit 438.
+
 ### 2026-11-29 - The network job's shard weights re-read after section 15.2's protocol extensions (issue 605)
 
 The first run on main 892abad (46217005172) was green with one shard at 80 of its 90 minutes: the

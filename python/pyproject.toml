@@ -2,7 +2,7 @@
 requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
-# Licence: the repository's LICENSE (GPL-3.0, register M11) governs; it is not
+# Licence: the repository's LICENSE (AGPL-3.0, register M11) governs; it is not
 # restated here so that this file cannot drift from it.
 [project]
 name = "t5d"
