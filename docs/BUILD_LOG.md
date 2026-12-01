@@ -12372,6 +12372,34 @@ no home; the block 435 onwards the main loop assigned).*
      neither, and what best-first generation costs depends on the scores - a figure taken with
      random scores must say so.
 
+438. **Section 11.0 and register M11, H29 and part K: the project's licence is the AGPL-3.0**
+     (the user's decision, 2026-12-01; CHANGELOG of that date). Where: section 11.0's paragraph
+     "On licences", its table's rows for Kairos and for Stockfish and Lc0, and register M11, H29
+     and part K's row "Licence of trained weights". Says now: section 11.0 "**The project's own
+     code is GPL-3.0** (LICENSE, from the repository's initial commit; recorded in
+     PROVENANCE.md). Its obligations attach when source or binaries are distributed — private
+     use and running the engine as a service are unaffected. The BSD-2 code adapted into the
+     ftxi driver is GPL-compatible, with its notice retained"; the Kairos row "GPL-3.0, as the
+     project is"; the Stockfish and Lc0 row "The project is GPL-3.0 too, so copying would be
+     licence-compatible"; M11 "Project licence: GPL-3.0 — LICENSE from the repository's initial
+     commit ...; obligations attach on distribution of source or binaries, not private use or
+     running as a service"; H29 "licence-compatible under the project's GPL-3.0 (M11)"; part K
+     "GPL-3.0 covers the code". Should say: section 11.0 "**The project's own code is
+     AGPL-3.0** (LICENSE since 2026-12-01, the GPL-3.0 from the repository's initial commit
+     until then; recorded in PROVENANCE.md). Its obligations attach when source or binaries
+     are distributed, and when a modified version is offered to users over a network, who must
+     be offered its source (AGPL section 13) — private use and running the unmodified engine
+     as a service are unaffected. The BSD-2 code adapted into the ftxi driver is
+     AGPL-compatible, with its notice retained"; the Kairos row "GPL-3.0, which section 13 of
+     each licence lets the project's AGPL-3.0 code be combined with"; the Stockfish and Lc0 row
+     "The project is AGPL-3.0, which GPL-3.0 code may be combined with, so copying would be
+     licence-compatible"; M11 the same in brief, keeping "GPL-3.0 until 2026-12-01", with a
+     part J row for the reversal; H29 "licence-compatible under the project's AGPL-3.0 (M11)";
+     part K "AGPL-3.0 covers the code". Why: `LICENSE` changed on 2026-12-01, and the spec and
+     the register still name the GPL-3.0. Section 11.0's "Keeping third-party GPL code out
+     preserves sole copyright, so relicensing or dual-licensing stays possible" stands: this
+     change used that possibility.
+
 ## Session log
 
 - **2026-10-01** - Pre-flight passed. Design documents moved into `docs/design/`
